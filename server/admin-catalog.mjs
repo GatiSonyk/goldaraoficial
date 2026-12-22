@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,readFileSync,mkdirSync,writeFileSync,renameSync,statSync,unlinkSync} from 'node:fs';
 import {resolve,dirname} from 'node:path';
 import {validProduct,categories,skuValid,safeImage,canShip,cep} from './checkout.mjs';
+import {generateProductSeo} from './product-seo.mjs';
 const localMedia=/^\/loja\/media\/([a-zA-Z0-9._-]+\.(?:webp|jpg|jpeg|png|mp4|webm))$/i;
 const imageExt=/\.(?:webp|jpe?g|png)$/i,videoExt=/\.(?:mp4|webm)$/i;
 const hash=raw=>createHash('sha256').update(raw).digest('hex');
@@ -23,6 +24,7 @@ const available=integer(input.stockAvailable,'o estoque disponível',0,1000000),
 const shippingInput=input.shipping||{};const dimension=k=>{const n=shippingInput[k];if(n===null||n===undefined||n==='')return null;if(typeof n!=='number'||!Number.isFinite(n)||n<=0||n>(k==='weight'?100:300))throw Error('Revise o peso e dimensões do pacote.');return n};
 const shipping={enabled:shippingInput.enabled===true,weight:dimension('weight'),width:dimension('width'),height:dimension('height'),length:dimension('length')};if(shipping.enabled&&!canShip({shipping}))throw Error('Informe peso e dimensões do pacote (largura, altura e comprimento).');
 const now=new Date().toISOString();const p={...(current||{}),id,category,name,brand:field(input.brand,'a marca',100),description:field(input.description,'a descrição',3000),compatibility:field(input.compatibility,'a compatibilidade',500),condition:field(input.condition,'a condição',500),warranty:field(input.warranty,'a garantia',500),color:field(input.color,'a cor',100),image:rawImages[0]||'',images:rawImages,video:video||null,priceCents,compareAtCents,stock:available+reserved,active:input.active===true,featured:input.featured===true,shipping,seoTitle:field(input.seoTitle,'o título SEO',120),seoDescription:field(input.seoDescription,'a descrição SEO',320),createdAt:current?.createdAt||now,updatedAt:now};
+const suggested=generateProductSeo(p);if(!p.seoTitle)p.seoTitle=suggested.seoTitle;if(!p.seoDescription)p.seoDescription=suggested.seoDescription;
 if(p.active&&!validProduct(p))throw Error('Para publicar, preencha preço, marca, descrição, compatibilidade, condição, garantia e inclua ao menos uma foto real.');return p}
 function list(){const s=read();return {revision:s.revision,writable,products:s.data.products.map(p=>({...p,images:Array.isArray(p.images)?p.images:p.image?[p.image]:[],stockAvailable:Math.max(0,(Number(p.stock)||0)-committedUnits(p.id)),stockCommitted:committedUnits(p.id)}))}}
 function save(input,id){const s=snapshot(input?.revision);const list=s.data.products;const current=id?list.find(p=>p.id===id):null;if(id&&!current)throw Error('Produto não encontrado.');if(!id&&list.some(p=>p.id===input?.product?.id))throw Error('Já existe um produto com este SKU.');const p=productInput(input.product,current);const next={...s.data,products:id?list.map(x=>x.id===id?p:x):[...list,p]};const changed=write(s,next);return {revision:changed.revision,id:p.id}}
