@@ -27,7 +27,8 @@ export default defineConfig({
         legalAlias5: 'termos-de-uso/index.html',
         legalAlias6: 'termos-de-uso.html',
         legalAlias7: 'termos/index.html',
-        legalAlias8: 'termos.html'
+        legalAlias8: 'termos.html',
+        adminPreview: 'painel-loja-preview/index.html'
       }
     }
   }
