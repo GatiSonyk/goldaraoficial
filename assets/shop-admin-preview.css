@@ -3,3 +3,5 @@
 
 .demo-banner{background:#fff2c9;color:#554300;padding:12px 30px;font-size:.85rem;line-height:1.5;border-bottom:1px solid #f0dba0}@media(max-width:680px){.demo-banner{padding:12px 15px}}
 #main>.heading{display:flex}
+
+.integration-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.integration-card form{display:grid;align-content:start;gap:16px}.integration-fields{display:grid;gap:16px}.integration-fields label .pill{font-size:.7rem}.integration-intro{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.integration-intro p{flex-basis:100%}.webhook-field{display:grid;gap:8px}.webhook-field button{justify-self:start}.integration-card input:disabled{color:#777;background:#f1f2f5}.integration-card .form-actions{justify-content:flex-start}@media(max-width:900px){.integration-grid{grid-template-columns:1fr}}
