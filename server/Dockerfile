@@ -8,7 +8,7 @@ FROM node:22-alpine
 WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY server ./server
-RUN mkdir /data && chown node:node /data
+RUN mkdir -p /data/media && chown -R node:node /data
 USER node
 EXPOSE 8080
 ENV PORT=8080 STORE_CONFIG=/data/catalog.json ORDERS_DB=/data/orders.sqlite

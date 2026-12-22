@@ -14,4 +14,29 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+
+      - name: Check legal aliases in build
+        run: |
+          test -s dist/politica-de-privacidade.html
+          test -s dist/termos-de-servico.html
+          test -s dist/politica-de-privacidade/index.html
+          test -s dist/privacidade/index.html
+          test -s dist/privacidade.html
+          test -s dist/politica-privacidade/index.html
+          test -s dist/termos-de-servico/index.html
+          test -s dist/termos-de-uso/index.html
+          test -s dist/termos-de-uso.html
+          test -s dist/termos/index.html
+          test -s dist/termos.html
       - run: npm run test:shop
+      - name: Check shop routes
+        run: |
+          test -s dist/loja/index.html
+          test -s dist/loja/produto/index.html
+          test -s dist/loja/carrinho/index.html
+          test -s dist/loja/checkout/index.html
+          test -s dist/loja/pedido/index.html
+          test -s dist/loja/privacidade/index.html
+          test -s dist/loja/termos/index.html
+          test -s dist/loja/trocas-devolucoes/index.html
+          grep -q 'SHOP_PRODUCT_META' dist/loja/produto/index.html

@@ -1,35 +1,22 @@
 {
   "merchant": {
-    "legalName": "",
-    "cnpj": ""
+    "legalName": "GOLDARA MR LTDA",
+    "cnpj": "63721705000118",
+    "address": "Rua São Pedro, 514 — Centro, Gramado/RS"
   },
   "fulfillment": {
-    "type": "pickup",
-    "label": "",
-    "confirmed": false
-  },
-  "products": [
-    {
-      "id": "iphone-17-pro-max-256gb",
-      "name": "iPhone 17 Pro Max 256 GB",
-      "priceCents": null,
-      "stock": 0,
-      "condition": "",
-      "color": "",
-      "warranty": "",
-      "active": false,
-      "image": "/assets/iphone17/hero.webp"
+    "pickup": {
+      "enabled": true,
+      "label": "Retirada na loja da Goldara após confirmação do pedido.",
+      "preparationDays": null
     },
-    {
-      "id": "iphone-17-pro-256gb",
-      "name": "iPhone 17 Pro 256 GB",
-      "priceCents": null,
-      "stock": 0,
-      "condition": "",
-      "color": "",
-      "warranty": "",
-      "active": false,
-      "image": "/assets/iphone17/colors.webp"
+    "shipping": {
+      "enabled": true,
+      "fromPostalCode": "95670150",
+      "dispatchDays": null,
+      "provider": "melhor-envio",
+      "serviceIds": []
     }
-  ]
+  },
+  "products": []
 }

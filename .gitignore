@@ -142,7 +142,7 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
 
-# Checkout private data
+# Checkout data / secrets
 /data/
 /server/.env
 /server/catalog.local.json
