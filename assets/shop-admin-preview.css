@@ -9,3 +9,5 @@
 .seo-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.seo-preview{display:grid;gap:7px;padding:17px;border:1px solid var(--line);border-radius:9px;background:#fafbfc;overflow-wrap:anywhere}.seo-preview h3{margin-bottom:5px}.seo-snippet-title{font-size:1.2rem;line-height:1.35;color:#1a0dab;font-weight:550}.seo-snippet-url{font-size:.78rem;color:#27663d}.seo-snippet-desc{font-size:.9rem;color:#484b50}.seo-preview .muted{font-size:.75rem}.seo-actions button{flex-shrink:0}
 
 .share-product{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.share-product label{flex:1;min-width:180px}.share-product input[readonly]{background:#f6f7f8}.instagram-open{justify-self:start;color:#725800;font-size:.9rem;font-weight:650;text-decoration:underline}
+
+.product-actions{display:flex;flex-wrap:wrap;gap:6px}.tracked-links{display:grid;gap:12px}.tracked-links .share-product input{font-size:.85rem}.tracked-links .share-product button{min-width:75px}
