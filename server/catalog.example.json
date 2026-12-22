@@ -1,0 +1,22 @@
+{
+  "merchant": {
+    "legalName": "GOLDARA MR LTDA",
+    "cnpj": "63721705000118",
+    "address": "Rua São Pedro, 514 — Centro, Gramado/RS"
+  },
+  "fulfillment": {
+    "pickup": {
+      "enabled": true,
+      "label": "Retirada na loja da Goldara após confirmação do pedido.",
+      "preparationDays": null
+    },
+    "shipping": {
+      "enabled": true,
+      "fromPostalCode": "95670150",
+      "dispatchDays": null,
+      "provider": "melhor-envio",
+      "serviceIds": []
+    }
+  },
+  "products": []
+}
