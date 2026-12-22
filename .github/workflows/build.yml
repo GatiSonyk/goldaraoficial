@@ -14,3 +14,17 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+
+      - name: Check legal aliases in build
+        run: |
+          test -s dist/politica-de-privacidade.html
+          test -s dist/termos-de-servico.html
+          test -s dist/politica-de-privacidade/index.html
+          test -s dist/privacidade/index.html
+          test -s dist/privacidade.html
+          test -s dist/politica-privacidade/index.html
+          test -s dist/termos-de-servico/index.html
+          test -s dist/termos-de-uso/index.html
+          test -s dist/termos-de-uso.html
+          test -s dist/termos/index.html
+          test -s dist/termos.html

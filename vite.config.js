@@ -18,7 +18,16 @@ export default defineConfig({
         contato: 'contato/index.html',
         sobre: 'sobre/index.html',
         privacy: 'politica-de-privacidade.html',
-        terms: 'termos-de-servico.html'
+        terms: 'termos-de-servico.html',
+        legalAlias0: 'politica-de-privacidade/index.html',
+        legalAlias1: 'privacidade/index.html',
+        legalAlias2: 'privacidade.html',
+        legalAlias3: 'politica-privacidade/index.html',
+        legalAlias4: 'termos-de-servico/index.html',
+        legalAlias5: 'termos-de-uso/index.html',
+        legalAlias6: 'termos-de-uso.html',
+        legalAlias7: 'termos/index.html',
+        legalAlias8: 'termos.html'
       }
     }
   }
