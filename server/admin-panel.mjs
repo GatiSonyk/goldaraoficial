@@ -14,7 +14,7 @@ function error(res,status,message){reply(res,status,{error:message})}
 async function readBody(req,max){const sizeHeader=Number(req.headers['content-length']||0);if(sizeHeader>max)throw Error('Arquivo ou solicitação acima do limite permitido.');let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>max)throw Error('Arquivo ou solicitação acima do limite permitido.');parts.push(chunk)}return Buffer.concat(parts)}
 async function jsonBody(req){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw Error('Formato da solicitação inválido.');try{return JSON.parse((await readBody(req,64000)).toString('utf8')||'{}')}catch(e){throw Error('Dados inválidos ou acima do limite.')}}
 
-export function createAdminPanel({db,origin,mode,cfgPath,seedPath,mediaDir,privatePath,committedUnits,checkoutReady,shippingReady,pickupReady,getStoreConfig}){
+export function createAdminPanel({db,origin,mode,cfgPath,seedPath,mediaDir,privatePath,committedUnits,checkoutReady,shippingReady,pickupReady,getStoreConfig,integrations}){
 const auth=createAdminAuth(db,{username:process.env.SHOP_ADMIN_USERNAME,passwordHash:process.env.SHOP_ADMIN_PASSWORD_HASH,origin});
 const catalog=catalogStore({cfgPath,seedPath,mediaDir,privatePath,committedUnits});
 for(const [key,type] of [['dispatchStatus',"TEXT DEFAULT 'pending'"],['trackingCode','TEXT'],['dispatchUpdatedAt','TEXT']]){if(!db.prepare('PRAGMA table_info(orders)').all().some(x=>x.name===key))db.exec('ALTER TABLE orders ADD COLUMN '+key+' '+type)}
@@ -46,7 +46,8 @@ if(route==='media'&&method==='POST')return reply(res,201,await upload(req,s));
 if(route==='orders'&&method==='GET')return reply(res,200,orders(url));
 const orderMatch=route.match(/^orders\/([0-9a-f-]{36})(?:\/(fulfillment))?$/i);if(orderMatch){const row=getOrder(orderMatch[1]);if(!row)return error(res,404,'Pedido não encontrado.');if(!orderMatch[2]&&method==='GET'){audit(s,'order_view',row.id);return reply(res,200,orderDto(row,true))}if(orderMatch[2]&&method==='PATCH')return reply(res,200,dispatch(row.id,await jsonBody(req),s))}
 if(route==='reports'&&method==='GET')return reply(res,200,report());
-if(route==='settings'&&method==='GET'){const c=getStoreConfig();return reply(res,200,{...catalog.settings(),environment:mode,checkoutEnabled:checkoutReady(c),mercadoPagoConfigured:!!process.env.MP_ACCESS_TOKEN&&!!process.env.MP_WEBHOOK_SECRET,melhorEnvioConfigured:!!process.env.MELHOR_ENVIO_TOKEN,pickupReady:pickupReady(c),shippingReady:shippingReady(c)})}
+if(route==='settings'&&method==='GET'){const c=getStoreConfig();return reply(res,200,{...catalog.settings(),environment:mode,checkoutEnabled:checkoutReady(c),mercadoPagoConfigured:integrations.status().mercadoPagoConfigured,melhorEnvioConfigured:integrations.status().melhorEnvioConfigured,integrations:integrations.status(),webhookUrl:origin+'/loja/api/webhook',pickupReady:pickupReady(c),shippingReady:shippingReady(c)})}
+if(route==='settings/integrations'&&method==='PATCH'){const body=await jsonBody(req);const result=integrations.save(body.provider,body.values);audit(s,'integration_update',body.provider);return reply(res,200,result)}
 if(route==='settings/fulfillment'&&method==='PATCH'){const result=catalog.saveSettings(await jsonBody(req));audit(s,'settings_update');return reply(res,200,result)}
 return error(res,404,'Rota administrativa não encontrada.');
 }catch(e){return error(res,400,e?.code?'Não foi possível acessar os dados privados. Verifique a configuração.':e.message||'Não foi possível concluir a ação.')}}return {handle,serveMedia,configured:auth.configured}}
