@@ -32,6 +32,7 @@ jobs:
       - name: Check shop routes
         run: |
           test -s dist/loja/index.html
+          test -s dist/loja/admin/index.html
           test -s dist/loja/produto/index.html
           test -s dist/loja/carrinho/index.html
           test -s dist/loja/checkout/index.html

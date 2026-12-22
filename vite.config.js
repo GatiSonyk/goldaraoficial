@@ -35,7 +35,8 @@ export default defineConfig({
         shop4: 'loja/pedido/index.html',
         shop5: 'loja/privacidade/index.html',
         shop6: 'loja/termos/index.html',
-        shop7: 'loja/trocas-devolucoes/index.html'
+        shop7: 'loja/trocas-devolucoes/index.html',
+        shopAdmin: 'loja/admin/index.html'
       }
     }
   }

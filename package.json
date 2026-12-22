@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "shop:start": "node server/index.mjs",
     "test:shop": "node --test server/*.test.mjs",
-    "shop:orders": "node server/orders.mjs"
+    "shop:orders": "node server/orders.mjs",
+    "shop:admin-password": "node server/admin-password.mjs"
   },
   "devDependencies": {
     "vite": "^7.1.5",
