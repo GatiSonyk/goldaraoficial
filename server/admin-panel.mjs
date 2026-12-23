@@ -12,7 +12,7 @@ const format={ 'image/jpeg':{ext:'jpg',max:8*1024**2,test:b=>b.length>4&&b[0]===
 function safeParse(v,fallback){try{return v?JSON.parse(v):fallback}catch{return fallback}}
 function reply(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex,nofollow'});res.end(JSON.stringify(data))}
 function error(res,status,message){reply(res,status,{error:message})}
-async function readBody(req,max){const sizeHeader=Number(req.headers['content-length']||0);if(sizeHeader>max)throw Error('Arquivo ou solicitação acima do limite permitido.');let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>max)throw Error('Arquivo ou solicitação acima do limite permitido.');parts.push(chunk)}return Buffer.concat(parts)}
+async function readBody(req,max){const sizeHeader=Number(req.headers['content-length']||0);if(sizeHeader>max)throw Error('Arquivo ou solicitação acima do limite permitido.');let size=0,parts=[];for await(const chunk of req.shopPayload??req){size+=chunk.length;if(size>max)throw Error('Arquivo ou solicitação acima do limite permitido.');parts.push(chunk)}return Buffer.concat(parts)}
 async function jsonBody(req){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw Error('Formato da solicitação inválido.');try{return JSON.parse((await readBody(req,64000)).toString('utf8')||'{}')}catch(e){throw Error('Dados inválidos ou acima do limite.')}}
 
 export function createAdminPanel({db,origin,mode,cfgPath,seedPath,mediaDir,privatePath,committedUnits,checkoutReady,shippingReady,pickupReady,getStoreConfig,integrations,getMetaSummary}){

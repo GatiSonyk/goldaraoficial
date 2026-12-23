@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, staging]
   pull_request:
-    branches: [main, staging]
+    branches: [main, staging, feature/goldara-loja-virtual-20261222]
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,7 +12,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm ci
+      - run: npm run typecheck:shop
       - run: npm run build
 
       - name: Check legal aliases in build
