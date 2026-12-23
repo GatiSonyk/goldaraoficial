@@ -2,6 +2,7 @@
 import {randomUUID} from 'node:crypto';
 import {transaction,validatedSchema} from './connection.mjs';
 import {orderPrivacy} from '../privacy-model.mjs';
+import {auditEvent} from './admin-audit.mjs';
 /** @typedef {import('pg').Pool} Pool */
 /** @typedef {import('pg').PoolClient} Client */
 /** @typedef {import('../commerce-types.js').Environment} Environment */
@@ -135,12 +136,35 @@ export function commerceRepository(pool,schema,environment){
      return dto(r.rows[0]);
    });
  }
- /** @param {VerifiedPayment} payment */
- async function reconcileVerifiedPayment(payment){
+ /** @param {string} requestKey @param {string} fingerprint */
+ async function findIntent(requestKey,fingerprint){
+   if(!uuid.test(requestKey)||!(/^[0-9a-f]{64}$/.test(fingerprint)))throw Error('Compra inválida.');
+   return transaction(pool,name,async c=>{
+     const row=(await c.query('SELECT * FROM orders WHERE environment=$1 AND request_key=$2',[environment,requestKey])).rows[0];
+     if(!row)return null;
+     if(row.request_fingerprint!==fingerprint)throw Error('Chave de compra já utilizada com outros dados.');
+     return dto(row);
+   });
+ }
+ /** Creates an internal pending record. Never creates or stores a real provider URL. @param {string} orderId */
+ async function markSimulatedPending(orderId){
+   orderCheck(orderId);
+   if(environment!=='test'||!/^goldara_test_[a-f0-9]{16}$/.test(name))throw Error('Simulação somente em schema descartável de teste.');
+   return transaction(pool,name,async c=>{
+     const order=await lockedOrder(c,environment,orderId),preference='sim-'+orderId;
+     if(order.preference_id===preference&&order.payment_url===null)return dto(order);
+     if(order.preference_id||order.status!=='creating'||order.reservation_state!=='held')throw Error('Pedido não pode ser simulado.');
+     const r=await c.query("UPDATE orders SET status='pending',preference_id=$3,preference_expires_at=now()+interval '30 minutes',updated_at=now() WHERE environment=$1 AND id=$2 RETURNING *",[environment,orderId,preference]);
+     return dto(r.rows[0]);
+   });
+ }
+ /** @param {VerifiedPayment} payment @param {{simulationActor?:string}} [options] */
+ async function reconcileVerifiedPayment(payment,{simulationActor}={}){
    envCheck(payment.environment);orderCheck(payment.orderId);
    if(payment.environment!==environment||!(/^[0-9]{1,30}$/.test(payment.paymentId))||!providerStates.has(payment.status)||!integer(payment.amountCents,0,MAX_SUBTOTAL+MAX_PRICE)||!integer(payment.refundedCents??0,0,MAX_SUBTOTAL+MAX_PRICE)||!iso(payment.providerUpdatedAt))throw Error('Confirmação inválida.');
    return transaction(pool,name,async c=>{
      const order=await lockedOrder(c,environment,payment.orderId);
+     if(simulationActor!==undefined){if(environment!=='test'||!/^goldara_test_[a-f0-9]{16}$/.test(name)||order.preference_id!=='sim-'+order.id||order.payment_url!==null)throw Error('Somente pagamentos fictícios podem ser simulados.');await auditEvent(c,environment,simulationActor,'simulation_payment',order.id);}
      if(payment.externalReference!==order.id||payment.currency!=='BRL'||payment.amountCents!==cents(order.total_cents)||(payment.refundedCents??0)>payment.amountCents)return review(c,environment,order,payment.paymentId,'reference_amount_currency_mismatch');
      const old=(await c.query('SELECT * FROM payment_attempts WHERE environment=$1 AND payment_id=$2 FOR UPDATE',[environment,payment.paymentId])).rows[0];
      if(old&&old.order_id!==order.id)return review(c,environment,order,payment.paymentId,'payment_already_linked');
@@ -198,5 +222,5 @@ export function commerceRepository(pool,schema,environment){
      return r.rowCount?dto(r.rows[0]):null;
    });
  }
- return {createSku,getStock,reserveOrder,recordPreference,reconcileVerifiedPayment,releaseVerifiedUnpaidOrder,getOrder};
+ return {createSku,getStock,reserveOrder,findIntent,recordPreference,markSimulatedPending,reconcileVerifiedPayment,releaseVerifiedUnpaidOrder,getOrder};
 }

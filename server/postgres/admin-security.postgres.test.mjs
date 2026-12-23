@@ -154,7 +154,7 @@ test('HTTP real do painel: cofre protegido por sessão/CSRF e persistente após 
  const session=await json(await call('session'));assert.equal(session.authenticated,true);assert.equal(session.csrf,csrf);
  const settings=await json(await call('settings'));assert.equal(settings.checkoutEnabled,false);assert.equal(settings.integrations.mercadoPagoConfigured,true);assert.equal(settings.integrations.melhorEnvioConfigured,true);
  for(const value of [...Object.values(values),...Object.values(me)])assert.ok(!JSON.stringify(settings).includes(value));
- assert.equal((await call('orders')).status,409);
+ assert.equal((await call('orders')).status,200);
  const checkout=await fetch(base+'/loja/api/checkout',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:'{}'});assert.ok(checkout.status>=400);
  assert.equal((await query('SELECT count(*) n FROM orders')).rows[0].n,'0');
  await json(await call('logout','POST',{}));assert.equal((await call('settings')).status,401);

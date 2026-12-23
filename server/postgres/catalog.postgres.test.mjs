@@ -45,7 +45,7 @@ test('migração v2 preserva dados v1, não altera checksum e aceita rascunho se
  assert.deepEqual(await repo.getStock('capa'),{onHand:2,reserved:0,available:2});
  await assert.rejects(repo.reserveOrder(intent()),/alterado/);
  await assert.rejects(catalog.save({revision:(await catalog.list()).revision,product:{...draft,active:true}},'capa','admin-test'),/Para publicar/);
- assert.equal((await query('SELECT COUNT(*) n FROM schema_migrations')).rows[0].n,'4');
+ assert.equal((await query('SELECT COUNT(*) n FROM schema_migrations')).rows[0].n,'5');
 });
 test('catálogo, estoque e reservas compartilham SKU; revisão antiga nunca repõe unidade vendida',async t=>{
  const {catalog,repo,query}=await fixture(t);
@@ -116,8 +116,8 @@ test('HTTP do painel existente usa PostgreSQL em homologação e bloqueia açõe
  let list=await json(await call('products'));await json(await call('products/capa','PUT',{revision:list.revision,product:{...basic(),images:[uploaded.url]}}));
  const publicData=await json(await fetch(base+'/loja/api/catalog'));assert.equal(publicData.products.length,1);assert.equal(publicData.products[0].priceCents,1000);assert.equal(publicData.products[0].stock,2);assert.equal(publicData.products[0].available,false);assert.equal(publicData.store.checkoutEnabled,false);
  assert.equal(publicData.products[0].stockCommitted,undefined);assert.equal((await fetch(base+uploaded.url)).status,200);
- assert.equal((await json(await call('dashboard'))).catalogOnly,true);
- assert.equal((await call('orders')).status,409);assert.equal((await call('settings/integrations','PATCH',{provider:'mercadoPago',values:{MP_ACCESS_TOKEN:'FAKE'}})).status,409);
+ assert.equal((await json(await call('dashboard'))).catalogOnly,false);
+ assert.equal((await call('orders')).status,200);assert.equal((await call('settings/integrations','PATCH',{provider:'mercadoPago',values:{MP_ACCESS_TOKEN:'FAKE'}})).status,409);
  assert.equal((await fetch(base+'/loja/feed-meta.csv')).status,409);assert.equal((await fetch(base+'/loja/api/webhook',{method:'POST'})).status,409);
  assert.equal((await query('SELECT count(*) n FROM orders')).rows[0].n,'0');
  assert.deepEqual(await repo.getStock('capa'),{onHand:2,reserved:0,available:2});

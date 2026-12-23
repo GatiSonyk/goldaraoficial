@@ -48,3 +48,8 @@ Documentar registro real (incluindo categorias, responsáveis, retenção, trans
 - Resolução CD/ANPD 2/2022 (pequeno porte): https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd/resolucao-cd-anpd-no-2-de-27-de-janeiro-de-2022
 - Comunicação de incidente de segurança: https://www.gov.br/anpd/pt-br/anpd/canais_atendimento/agente-de-tratamento/comunicado-de-incidente-de-seguranca-cis
 - Transferência internacional de dados: https://www.gov.br/anpd/pt-br/assuntos/assuntos-internacionais/transferencia-internacional-de-dados
+
+## Atualização de implementação — pedidos PostgreSQL
+- Consulta administrativa paginada por ID e relatórios agregados sem contato/endereço. A consulta de dados necessários para expedição exige sessão autenticada e deixa trilha de auditoria; transições de recebimento são auditadas sem repetir endereço ou rastreio no outbox.
+- Consulta de andamento pelo comprador exige cookie assinado, restrito ao pedido, Secure/HttpOnly e com expiração; não retorna nome, telefone ou endereço. A simulação de homologação usa exclusivamente os dados fictícios documentados, sem rastreamento de marketing ou integração externa. Não inserir dados de clientes de verdade. Não confundir com operação aprovada em produção.
+- Permanecem pendentes as rotinas de retenção/expurgo, recuperação de acesso e solicitações de titulares, revisão dos contratos/operadores, avaliação jurídica e controles de infraestrutura antes do go-live.
