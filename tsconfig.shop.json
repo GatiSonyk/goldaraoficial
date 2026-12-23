@@ -8,7 +8,21 @@
     "allowJs": true,
     "checkJs": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["server/commerce-types.ts", "server/http-contracts.mjs", "server/http-server.mjs", "server/checkout-idempotency.mjs"]
+  "include": [
+    "server/commerce-types.ts",
+    "server/http-contracts.mjs",
+    "server/http-server.mjs",
+    "server/checkout-idempotency.mjs",
+    "server/postgres/*.ts",
+    "server/postgres/connection.mjs",
+    "server/postgres/commerce-repository.mjs",
+    "server/postgres/outbox.mjs"
+  ],
+  "exclude": [
+    "server/postgres/*.test.mjs"
+  ]
 }
