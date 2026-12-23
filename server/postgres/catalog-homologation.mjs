@@ -1,7 +1,6 @@
 // Dedicated local catalog homologation. Does not open legacy SQLite files,
 // read production integration credentials, or initiate payments.
 import pg from 'pg';
-import {DatabaseSync} from 'node:sqlite';
 import {existsSync,statSync,createReadStream,readFileSync,mkdirSync} from 'node:fs';
 import {resolve,extname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -14,6 +13,9 @@ import {localMediaName} from '../catalog-validation.mjs';
 import {feedSummary} from '../meta-feed.mjs';
 import {migrateCommerce} from './connection.mjs';
 import {catalogRepository} from './catalog-repository.mjs';
+import {createPostgresAdminAuth} from './admin-auth.mjs';
+import {auditRepository} from './admin-audit.mjs';
+import {integrationVault} from './integration-vault.mjs';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2','.ico':'image/x-icon'};
 export function validateTestTarget(connectionString,schema,origin){
@@ -25,22 +27,21 @@ function json(res,status,data){res.writeHead(status,{'Content-Type':'application
 function publicProduct(p){
  return {...variantInfo(p),id:p.id,name:p.name,brand:p.brand,category:p.category,description:p.description,compatibility:p.compatibility,condition:p.condition,warranty:p.warranty,featured:p.featured===true,installmentsMax:maxInstallments(p.installmentsMax),image:p.image,images:p.images.filter(safeImage),video:localMediaName(p.video)&&/\.(mp4|webm)$/i.test(p.video)?p.video:null,instagramUrl:normalizeInstagramPost(p.instagramUrl),priceCents:p.priceCents,compareAtCents:p.compareAtCents,stock:p.stockAvailable,available:false};
 }
-export async function createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials,logLevel='silent'}){
+export async function createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials,vaultKeyHex,logLevel='silent'}){
  validateTestTarget(connectionString,schema,origin);
  if(!mediaDir||!adminCredentials?.username||!/^scrypt:[0-9a-f]{32}:[0-9a-f]{64}$/.test(adminCredentials?.passwordHash||''))throw Error('Configure diretório de mídia e credenciais administrativas exclusivos de teste.');
  const pool=new pg.Pool({connectionString,max:5,connectionTimeoutMillis:5000});
- const db=new DatabaseSync(':memory:');
  try{
-   // This transient SQLite handles only the existing local admin login and audit helper.
-   db.exec('CREATE TABLE orders (id TEXT PRIMARY KEY,status TEXT NOT NULL,items TEXT NOT NULL,totalCents INTEGER NOT NULL,createdAt TEXT NOT NULL,environment TEXT);');
    await migrateCommerce(pool,schema);
    const catalog=catalogRepository(pool,schema,'test',{mediaDir});
    const {merchant,fulfillment}=JSON.parse(readFileSync(resolve(root,'server/catalog.example.json'),'utf8'));
    await catalog.initialize({merchant,fulfillment});
    const config=async()=>(await catalog.read()).data;
    const disabled=()=>false;
-   const integrations={status:()=>({mode:'test',writable:false,readable:false,fields:{},mercadoPagoConfigured:false,melhorEnvioConfigured:false})};
-   const admin=createAdminPanel({db,origin,mode:'test',mediaDir,checkoutReady:disabled,shippingReady:disabled,pickupReady:disabled,getStoreConfig:config,integrations,catalogAdapter:catalog,authOptions:adminCredentials,catalogOnly:true,getMetaSummary:async()=>({...feedSummary((await config()).products,p=>p.stockAvailable,origin,false),environment:'test',checkoutEnabled:false,feedEnabled:false})});
+   const auth=createPostgresAdminAuth(pool,schema,'test',{...adminCredentials,origin});
+   if(!auth.configured)throw Error('Conta administrativa inválida.');
+   const integrations=integrationVault(pool,schema,'test',{keyHex:vaultKeyHex,allowWrite:true,checkoutEnabled:false,fixturesOnly:true});
+   const admin=createAdminPanel({origin,mode:'test',mediaDir,checkoutReady:disabled,shippingReady:disabled,pickupReady:disabled,getStoreConfig:config,integrations,catalogAdapter:catalog,authAdapter:auth,auditAdapter:auditRepository(pool,schema,'test'),transactionalAudit:true,integrationWrites:typeof vaultKeyHex==='string'&&/^[a-fA-F0-9]{64}$/.test(vaultKeyHex),catalogOnly:true,getMetaSummary:async()=>({...feedSummary((await config()).products,p=>p.stockAvailable,origin,false),environment:'test',checkoutEnabled:false,feedEnabled:false})});
    const dist=resolve(root,'dist');
    const handle=async(req,res)=>{
      res.setHeader('X-Robots-Tag','noindex,nofollow');
@@ -65,17 +66,17 @@ export async function createCatalogHomologation({connectionString,schema,origin,
      const stream=createReadStream(filename);stream.on('error',()=>res.destroy());stream.pipe(res);
    };
    const app=createHttpServer({handle,logLevel});
-   app.addHook('onClose',async()=>{db.close();await pool.end()});
+   app.addHook('onClose',async()=>{await pool.end()});
    return app;
- }catch(e){db.close();await pool.end();throw e;}
+ }catch(e){await pool.end();throw e;}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-   const {GOLDARA_TEST_DATABASE_URL:connectionString,GOLDARA_CATALOG_TEST_SCHEMA:schema,SHOP_HOMOLOGATION_ORIGIN:origin,SHOP_HOMOLOGATION_MEDIA_DIR:mediaDir,SHOP_HOMOLOGATION_ADMIN_USERNAME:username,SHOP_HOMOLOGATION_ADMIN_PASSWORD_HASH:passwordHash}=process.env;
+   const {GOLDARA_TEST_DATABASE_URL:connectionString,GOLDARA_CATALOG_TEST_SCHEMA:schema,SHOP_HOMOLOGATION_ORIGIN:origin,SHOP_HOMOLOGATION_MEDIA_DIR:mediaDir,SHOP_HOMOLOGATION_ADMIN_USERNAME:username,SHOP_HOMOLOGATION_ADMIN_PASSWORD_HASH:passwordHash,SHOP_HOMOLOGATION_VAULT_KEY:vaultKeyHex}=process.env;
    validateTestTarget(connectionString,schema,origin);
    if(!mediaDir||!resolve(mediaDir).includes('/goldara-catalog-test-'))throw Error('Diretório de mídia dedicado de teste obrigatório.');
    mkdirSync(mediaDir,{recursive:true,mode:0o700});
-   const app=await createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials:{username,passwordHash},logLevel:'info'});
+   const app=await createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials:{username,passwordHash},vaultKeyHex,logLevel:'info'});
    await app.listen({host:'127.0.0.1',port:Number(process.env.PORT||8081)});
    console.log('Homologação catálogo PostgreSQL local iniciada:'+app.server.address().port);
    for(const sig of ['SIGTERM','SIGINT'])process.once(sig,()=>app.close().finally(()=>process.exit(0)));

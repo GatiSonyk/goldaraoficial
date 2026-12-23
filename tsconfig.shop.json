@@ -20,6 +20,9 @@
     "server/postgres/*.ts",
     "server/postgres/connection.mjs",
     "server/postgres/catalog-repository.mjs",
+    "server/postgres/admin-auth.mjs",
+    "server/postgres/admin-audit.mjs",
+    "server/postgres/integration-vault.mjs",
     "server/postgres/commerce-repository.mjs",
     "server/postgres/outbox.mjs"
   ],

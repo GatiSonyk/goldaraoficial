@@ -45,7 +45,7 @@ test('migração v2 preserva dados v1, não altera checksum e aceita rascunho se
  assert.deepEqual(await repo.getStock('capa'),{onHand:2,reserved:0,available:2});
  await assert.rejects(repo.reserveOrder(intent()),/alterado/);
  await assert.rejects(catalog.save({revision:(await catalog.list()).revision,product:{...draft,active:true}},'capa','admin-test'),/Para publicar/);
- assert.equal((await query('SELECT COUNT(*) n FROM schema_migrations')).rows[0].n,'2');
+ assert.equal((await query('SELECT COUNT(*) n FROM schema_migrations')).rows[0].n,'3');
 });
 test('catálogo, estoque e reservas compartilham SKU; revisão antiga nunca repõe unidade vendida',async t=>{
  const {catalog,repo,query}=await fixture(t);
@@ -123,7 +123,7 @@ test('HTTP do painel existente usa PostgreSQL em homologação e bloqueia açõe
  assert.deepEqual(await repo.getStock('capa'),{onHand:2,reserved:0,available:2});
  await app.close();app=undefined;
  app=await createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials:auth});base=await start();
- assert.equal((await call('products')).status,401);await login();
+ assert.equal((await call('products')).status,200);assert.equal((await json(await call('session'))).csrf,csrf);
  assert.equal((await json(await call('products'))).products[0].name,'Capa teste');
  assert.equal((await json(await fetch(base+'/loja/api/catalog'))).products[0].image,uploaded.url);
 });

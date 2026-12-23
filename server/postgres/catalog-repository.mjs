@@ -1,6 +1,7 @@
 // @ts-check
 import {createHash,randomUUID} from 'node:crypto';
 import {transaction,validatedSchema} from './connection.mjs';
+import {auditEvent} from './admin-audit.mjs';
 import {normalizeProduct,validateVariants,normalizeFulfillment} from '../catalog-validation.mjs';
 /** @typedef {import('pg').Pool} Pool */
 /** @typedef {import('pg').PoolClient} Client */
@@ -81,6 +82,7 @@ export function catalogRepository(pool,schema,environment,{mediaDir}){
      }
      if((old?.stock_on_hand??0)!==stock)await c.query('INSERT INTO catalog_stock_adjustments(environment,id,sku,before_on_hand,after_on_hand,reserved,actor) VALUES($1,$2,$3,$4,$5,$6,$7)',[environment,randomUUID(),sku,old?.stock_on_hand??0,stock,old?.stock_reserved??0,actor]);
      await bump(c,'catalog.product_changed',{sku});
+     await auditEvent(c,environment,actor,old?'product_update':'product_create',sku);
      const next=await snapshot(c,false);
      return {id:sku,revision:next.revision};
    });
@@ -92,6 +94,7 @@ export function catalogRepository(pool,schema,environment,{mediaDir}){
      const s=await snapshot(c,true);expectRevision(input?.revision,s.revision);
      const value=normalizeFulfillment(input,s.state.fulfillment);
      await bump(c,'catalog.fulfillment_changed',{},value);
+     await auditEvent(c,environment,actor,'settings_update');
      const next=await snapshot(c,false);return {revision:next.revision};
    });
  }
