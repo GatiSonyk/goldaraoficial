@@ -19,6 +19,7 @@
     "server/checkout-idempotency.mjs",
     "server/postgres/*.ts",
     "server/postgres/connection.mjs",
+    "server/postgres/catalog-repository.mjs",
     "server/postgres/commerce-repository.mjs",
     "server/postgres/outbox.mjs"
   ],

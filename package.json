@@ -13,6 +13,7 @@
     "shop:admin-password": "node server/admin-password.mjs",
     "typecheck:shop": "tsc --project tsconfig.shop.json",
     "test:shop:postgres": "node --test server/postgres/*.postgres.test.mjs",
+    "shop:postgres:catalog": "node server/postgres/catalog-homologation.mjs",
     "shop:postgres:preflight": "node server/postgres/legacy-preflight.mjs"
   },
   "devDependencies": {

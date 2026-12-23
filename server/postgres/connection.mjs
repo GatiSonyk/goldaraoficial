@@ -30,19 +30,22 @@ export async function transaction(pool,schema,work){
 /** @param {Pool} pool @param {string} schema */
 export async function migrateCommerce(pool,schema){
  const name=validatedSchema(schema);
- const sql=await readFile(new URL('./001-commerce.sql',import.meta.url),'utf8');
- const checksum=createHash('sha256').update(sql).digest('hex');
+ const migrations=await Promise.all(['001-commerce.sql','002-catalog.sql'].map(async(file,i)=>{const sql=await readFile(new URL('./'+file,import.meta.url),'utf8');return {version:i+1,sql,checksum:createHash('sha256').update(sql).digest('hex')}}));
  return transaction(pool,name,async client=>{
    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[name]);
    await client.query('CREATE SCHEMA IF NOT EXISTS "'+name+'"');
    await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())');
-   const found=await client.query('SELECT checksum FROM schema_migrations WHERE version=1');
-   if(found.rowCount){
-     if(found.rows[0].checksum!==checksum)throw Error('Migração existente diverge. Não modificar o histórico.');
-     return {schema:name,version:1,applied:false};
+   let applied=false;
+   for(const {version,sql,checksum} of migrations){
+     const found=await client.query('SELECT checksum FROM schema_migrations WHERE version=$1',[version]);
+     if(found.rowCount){
+       if(found.rows[0].checksum!==checksum)throw Error('Migração existente diverge. Não modificar o histórico.');
+       continue;
+     }
+     await client.query(sql);
+     await client.query('INSERT INTO schema_migrations(version,checksum) VALUES ($1,$2)',[version,checksum]);
+     applied=true;
    }
-   await client.query(sql);
-   await client.query('INSERT INTO schema_migrations(version,checksum) VALUES (1,$1)',[checksum]);
-   return {schema:name,version:1,applied:true};
+   return {schema:name,version:migrations.length,applied};
  });
 }
