@@ -49,7 +49,7 @@ export async function createCatalogHomologation({connectionString,schema,origin,
      if(path.startsWith('/loja/admin/api/'))return admin.handle(req,res,url);
      if(path.startsWith('/loja/media/'))return admin.serveMedia(req,res,path);
      if(path==='/loja/api/catalog'&&req.method==='GET') {
-       const c=await config();return json(res,200,{store:{mode:'test',checkoutEnabled:false,merchant:c.merchant,fulfillment:{pickup:null,shipping:false}},products:c.products.filter(validProduct).map(publicProduct)});
+       const c=await config();return json(res,200,{store:{mode:'test',checkoutEnabled:false,trackingEnabled:false,merchant:c.merchant,fulfillment:{pickup:null,shipping:false}},products:c.products.filter(validProduct).map(publicProduct)});
      }
      if(path.startsWith('/loja/api/')||path==='/loja/feed-meta.csv')return json(res,409,{error:'Checkout, frete, pedidos e publicação Meta desativados na homologação de catálogo.'});
      if(!['GET','HEAD'].includes(req.method))return json(res,405,{error:'Método não permitido.'});

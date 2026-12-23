@@ -14,6 +14,8 @@
   },
   "include": [
     "server/commerce-types.ts",
+    "server/privacy-model.mjs",
+    "server/order-access.mjs",
     "server/http-contracts.mjs",
     "server/http-server.mjs",
     "server/checkout-idempotency.mjs",

@@ -17,7 +17,8 @@ export const quoteSchema = {body:{
 /** @type {FastifySchema} */
 export const checkoutSchema = {body:{
   type:'object',required:['items','acceptedTerms','customer','fulfillment'],properties:{
-    items,acceptedTerms:{type:'boolean'},marketingConsent:{type:'boolean'},
+    items,acceptedTerms:{type:'boolean'},termsVersion:text(40),marketingConsent:{type:'boolean'},
+    privacyConsent:{type:'object',required:['version','analytics','marketing','chosenAt'],additionalProperties:false,properties:{version:text(40),analytics:{type:'boolean'},marketing:{type:'boolean'},chosenAt:{type:'integer',minimum:0,maximum:Number.MAX_SAFE_INTEGER}}},
     checkoutRequestId:{type:'string',pattern:'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'},
     attribution:{type:'object',maxProperties:16},
     customer:{type:'object',required:['name','email','phone'],properties:{

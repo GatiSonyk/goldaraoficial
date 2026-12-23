@@ -1,6 +1,7 @@
 // @ts-check
 import {randomUUID} from 'node:crypto';
 import {transaction,validatedSchema} from './connection.mjs';
+import {orderPrivacy} from '../privacy-model.mjs';
 /** @typedef {import('pg').Pool} Pool */
 /** @typedef {import('pg').PoolClient} Client */
 /** @typedef {import('../commerce-types.js').Environment} Environment */
@@ -97,10 +98,10 @@ export function commerceRepository(pool,schema,environment){
    const subtotal=input.items.reduce((n,line)=>n+line.priceCents*line.quantity,0);
    if(!integer(subtotal,1,MAX_SUBTOTAL))throw Error('Valor inválido.');
    const normalized=JSON.stringify({name:input.customer.name,email:input.customer.email,phone:input.customer.phone});
-   const attribution=Object.fromEntries(Object.entries(input.attribution??{}).filter(([key,value])=>['utm_source','utm_medium','utm_campaign','utm_content'].includes(key)&&typeof value==='string'&&/^[a-zA-Z0-9_.-]{1,100}$/.test(value)));
+   const privacy=orderPrivacy({acceptedTerms:input.acceptedTerms,privacyConsent:input.privacyConsent,trackingApproved:input.trackingApproved,attribution:input.attribution,skus:input.items.map(i=>i.id)});
    return transaction(pool,name,async c=>{
      const orderId=randomUUID();
-     const inserted=await c.query('INSERT INTO orders(environment,id,request_key,request_fingerprint,subtotal_cents,shipping_cents,customer,fulfillment,attribution) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(environment,request_key) DO NOTHING RETURNING *',[environment,orderId,input.requestKey,input.fingerprint,subtotal,input.shippingCents,normalized,JSON.stringify(input.fulfillment),JSON.stringify(attribution)]);
+     const inserted=await c.query('INSERT INTO orders(environment,id,request_key,request_fingerprint,subtotal_cents,shipping_cents,customer,fulfillment,attribution,privacy_context) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(environment,request_key) DO NOTHING RETURNING *',[environment,orderId,input.requestKey,input.fingerprint,subtotal,input.shippingCents,normalized,JSON.stringify(input.fulfillment),JSON.stringify(privacy.attribution),JSON.stringify(privacy.context)]);
      if(!inserted.rowCount){
        const old=(await c.query('SELECT * FROM orders WHERE environment=$1 AND request_key=$2',[environment,input.requestKey])).rows[0];
        if(!old||old.request_fingerprint!==input.fingerprint)throw Error('Chave de compra já utilizada com outros dados.');

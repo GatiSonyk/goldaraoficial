@@ -5,6 +5,7 @@ import pg from 'pg';
 import {migrateCommerce,transaction} from './connection.mjs';
 import {commerceRepository} from './commerce-repository.mjs';
 import {outboxRepository} from './outbox.mjs';
+import {newConsent,TERMS_VERSION} from '../privacy-model.mjs';
 
 const connectionString=process.env.GOLDARA_TEST_DATABASE_URL;
 if(!connectionString)throw Error('Configure GOLDARA_TEST_DATABASE_URL para um PostgreSQL descartável.');
@@ -110,4 +111,16 @@ test('preferência vencida não libera pendência; estorno de valor incerto exig
  const b=await repo.reserveOrder(intent([line('cabo')]));await repo.reconcileVerifiedPayment(payment(b.order.id,'9003'));
  assert.equal((await repo.reconcileVerifiedPayment(payment(b.order.id,'9003',{status:'refunded',refundedCents:100,providerUpdatedAt:new Date(Date.now()+1000).toISOString()}))).result,'review');
  assert.equal((await repo.getOrder(b.order.id)).status,'approved');assert.deepEqual(await repo.getStock('cabo'),{onHand:1,reserved:1,available:0});
+});
+
+test('PostgreSQL guarda escolha e contrato separados; atribuição sem consentimento é descartada',async t=>{
+ const {repo,query}=await fixture(t);await repo.createSku(sku('capa',3));
+ const attr={utm_source:'instagram',utm_medium:'direct',utm_content:'eu_quero',utm_campaign:'goldara_capa',email:'privado@example.com'};
+ const a=await repo.reserveOrder({...intent([line('capa')]),acceptedTerms:true,trackingApproved:true,attribution:attr});
+ const b=await repo.reserveOrder({...intent([line('capa')]),acceptedTerms:true,trackingApproved:true,privacyConsent:newConsent(true,false),attribution:attr});
+ const first=(await query('SELECT attribution,privacy_context FROM orders WHERE id=$1',[a.order.id])).rows[0];
+ const second=(await query('SELECT attribution,privacy_context FROM orders WHERE id=$1',[b.order.id])).rows[0];
+ assert.deepEqual(first.attribution,{});assert.equal(first.privacy_context.optionalConsent,null);assert.equal(first.privacy_context.contract.termsVersion,TERMS_VERSION);
+ assert.deepEqual(second.attribution,{utm_source:'instagram',utm_medium:'direct',utm_content:'eu_quero',utm_campaign:'goldara_capa'});assert.equal(second.privacy_context.optionalConsent.marketing,false);
+ assert.ok(!JSON.stringify(second).includes('privado@example.com'));
 });

@@ -5,3 +5,7 @@
 .instagram-product-link{display:inline-flex;align-items:center;justify-content:flex-start;color:inherit;text-decoration:underline;text-underline-offset:4px;font-size:.92rem;margin-top:10px;max-width:max-content}
 
 .payment-hint{font-size:.82rem;color:#6e7075;margin:4px 0 10px}.detail-copy select{padding:10px 12px;border:1px solid #ccc;border-radius:8px;width:100%;font:inherit;background:#fff;margin-top:7px;color:#222}
+
+/* Privacy choices: accept/reject have the same visual weight; no mandatory opt-in. */
+.shop-consent{position:fixed;bottom:16px;left:16px;right:16px;max-width:600px;z-index:1000;border:1px solid #ddd;background:#fff;color:#202020;padding:16px;border-radius:12px;box-shadow:0 8px 36px #0003}
+.shop-consent p{margin:.65rem 0}.shop-consent a{color:#202020;text-decoration:underline}.shop-consent .check{margin:.65rem 0}.shop-consent-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.shop-consent .btn.outline{color:#202020;border-color:#8c8c8c;background:#fff}.shop-consent .btn.outline:disabled{opacity:.5}

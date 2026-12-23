@@ -16,6 +16,10 @@ export interface ReserveOrder {
   customer:CustomerInput;
   fulfillment:Record<string,unknown>;
   attribution?:Record<string,string>;
+  acceptedTerms?:boolean;
+  privacyConsent?:unknown;
+  /** Trusted server-side setting; never read from an untrusted request. */
+  trackingApproved?:boolean;
 }
 export interface Preference {
   id:string;

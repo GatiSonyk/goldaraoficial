@@ -22,7 +22,10 @@ export interface CheckoutInput {
   customer: CustomerInput;
   fulfillment: FulfillmentInput;
   acceptedTerms: boolean;
+  termsVersion?:string;
+  /** Legacy field, never sufficient for optional tracking. */
   marketingConsent?: boolean;
+  privacyConsent?: {version:string;analytics:boolean;marketing:boolean;chosenAt:number};
   attribution?: Record<string, unknown>;
 }
 export interface QuoteInput { items: CartLineRequest[]; cep: string }

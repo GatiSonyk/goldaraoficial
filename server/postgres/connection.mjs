@@ -30,7 +30,7 @@ export async function transaction(pool,schema,work){
 /** @param {Pool} pool @param {string} schema */
 export async function migrateCommerce(pool,schema){
  const name=validatedSchema(schema);
- const migrations=await Promise.all(['001-commerce.sql','002-catalog.sql','003-admin-security.sql'].map(async(file,i)=>{const sql=await readFile(new URL('./'+file,import.meta.url),'utf8');return {version:i+1,sql,checksum:createHash('sha256').update(sql).digest('hex')}}));
+ const migrations=await Promise.all(['001-commerce.sql','002-catalog.sql','003-admin-security.sql','004-order-privacy.sql'].map(async(file,i)=>{const sql=await readFile(new URL('./'+file,import.meta.url),'utf8');return {version:i+1,sql,checksum:createHash('sha256').update(sql).digest('hex')}}));
  return transaction(pool,name,async client=>{
    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[name]);
    await client.query('CREATE SCHEMA IF NOT EXISTS "'+name+'"');
