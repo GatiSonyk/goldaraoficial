@@ -1,6 +1,6 @@
 // Staff inbox: persisted, no personal data, no third-party sending.
 import {transaction,validatedSchema} from './connection.mjs';
-const types=['order.reserved','payment.approved','payment.attempt_status','payment.refunded','payment.review','order.cancelled','order.fulfillment_changed'];
+const types=['order.reserved','payment.approved','payment.attempt_status','payment.refunded','payment.review','order.cancelled','order.fulfillment_changed','logistics.status'];
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function notificationRepository(pool,schema,environment){
  const name=validatedSchema(schema);

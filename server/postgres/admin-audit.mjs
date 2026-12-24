@@ -4,8 +4,8 @@ import {transaction,validatedSchema} from './connection.mjs';
 /** @typedef {import('pg').Pool} Pool */
 /** @typedef {import('pg').PoolClient} Client */
 /** @typedef {import('../commerce-types.js').Environment} Environment */
-/** @typedef {'login'|'logout'|'product_create'|'product_update'|'settings_update'|'integration_update'|'upload'|'order_view'|'fulfillment_update'|'simulation_payment'} AuditAction */
-const actions=new Set(['login','logout','product_create','product_update','settings_update','integration_update','upload','order_view','fulfillment_update','simulation_payment']);
+/** @typedef {'login'|'logout'|'product_create'|'product_update'|'settings_update'|'integration_update'|'upload'|'order_view'|'fulfillment_update'|'simulation_payment'|'simulation_logistics'} AuditAction */
+const actions=new Set(['login','logout','product_create','product_update','settings_update','integration_update','upload','order_view','fulfillment_update','simulation_payment','simulation_logistics']);
 /** @param {Client} c @param {Environment} environment @param {string} actor @param {AuditAction} action @param {string} [objectId] */
 export async function auditEvent(c,environment,actor,action,objectId=''){
  if(!['test','live'].includes(environment)||typeof actor!=='string'||!actor.trim()||actor.length>120||!actions.has(action)||typeof objectId!=='string'||!/^[a-zA-Z0-9._-]{0,120}$/.test(objectId))throw Error('Evento administrativo inválido.');

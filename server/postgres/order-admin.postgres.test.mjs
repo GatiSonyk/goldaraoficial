@@ -24,7 +24,7 @@ async function fixture(t){
  const catalog=catalogRepository(pool,schema,'test',{mediaDir});
  await catalog.initialize({merchant:{legalName:'Teste'},fulfillment:{pickup:{enabled:false},shipping:{enabled:false,serviceIds:[]}}});
  await catalog.save({revision:(await catalog.list()).revision,product:{id:'capa',name:'Capa teste',category:'capas',brand:'Teste',description:'Capa teste',compatibility:'iPhone',condition:'Novo',warranty:'Teste',priceCents:1000,stockAvailable:8,active:true,images:['/loja/media/teste.png'],shipping:{enabled:true,weight:0.1,width:10,height:3,length:15},metaCondition:'new'}},undefined,'admin');
- await catalog.saveSettings({revision:(await catalog.settings()).revision,pickup:{enabled:true,label:'Retirada teste',preparationDays:1},shipping:{enabled:true,fromPostalCode:'00000000',dispatchDays:1,serviceIds:[1]}},'admin');
+ await catalog.saveSettings({revision:(await catalog.settings()).revision,pickup:{enabled:true,label:'Retirada teste',preparationDays:1},shipping:{enabled:true,fromPostalCode:'00000000',dispatchDays:1,serviceIds:[1,2]}},'admin');
  return {schema,pool,mediaDir,catalog,commerce:commerceRepository(pool,schema,'test'),orders:orderAdminRepository(pool,schema,'test'),query:(sql,args=[])=>transaction(pool,schema,c=>c.query(sql,args))};
 }
 const url=(q='')=>new URL('https://localhost/orders?'+q);
@@ -78,7 +78,7 @@ test('HTTP: simulação opt-in, estoque real no banco, consentimento, cookie pri
  await json(await call('api/checkout','POST',{...checkout,acceptedTerms:false}),409);
  await json(await call('api/checkout','POST',checkout,{Origin:'https://other.example'}),403);
  assert.equal((await query('SELECT count(*) n FROM orders')).rows[0].n,'0');
- const shipping=await json(await call('api/frete','POST',{items:checkout.items,cep:'00000-000'}));assert.equal(shipping.quotes[0].priceCents,1234);
+ const shipping=await json(await call('api/frete','POST',{items:checkout.items,cep:'00000-000'}));assert.equal(shipping.quotes.length,2);assert.equal(shipping.quotes[0].priceCents,1234);assert.equal(shipping.quotes[1].priceCents,1890);
  await json(await call('api/frete','POST',{items:checkout.items,cep:'12345-678'}),409);
  await json(await call('api/checkout','POST',{...checkout,fulfillment:{type:'shipping',serviceId:'1',expectedPriceCents:0,expectedDays:5,address}}),409);
  const r=await call('api/checkout','POST',checkout),access=r.headers.get('set-cookie').split(';')[0],created=await json(r);
@@ -107,8 +107,29 @@ test('HTTP: simulação opt-in, estoque real no banco, consentimento, cookie pri
  const sr=await call('api/checkout','POST',{...checkout,checkoutRequestId:randomUUID(),fulfillment:{type:'shipping',serviceId:'1',expectedPriceCents:1234,expectedDays:5,address}});
  const sc=sr.headers.get('set-cookie').split(';')[0],sid=(await json(sr)).orderId;
  await json(await admin('orders/'+sid+'/simulation','POST',{status:'approved'}));
- for(const [i,stage] of ['preparing','shipped','delivered'].entries())await json(await admin('orders/'+sid+'/fulfillment','PATCH',{status:stage,expectedRevision:i,trackingCode:i===0?'':'TESTE123'}));
- assert.equal((await json(await call('api/order/'+sid,'GET',undefined,{Cookie:sc}))).fulfillment.trackingCode,'TESTE123');
+ await json(await call('admin/api/logistics'),401);
+ const queue=await json(await admin('logistics?modality=shipping'));assert.equal(queue.total,1);assert.equal(queue.orders[0].phase,'pending');assert.equal(queue.orders[0].customer,undefined);
+ await json(await admin('logistics/'+sid+'/label','POST',{expectedRevision:0}),400);
+ await json(await admin('orders/'+sid+'/fulfillment','PATCH',{status:'preparing',expectedRevision:0,trackingCode:''}));
+ await json(await admin('orders/'+sid+'/fulfillment','PATCH',{status:'shipped',expectedRevision:1,trackingCode:'FAKE123'}),400);
+ await json(await admin('logistics/'+sid+'/label','POST',{expectedRevision:1},{'x-csrf-token':'wrong'}),403);
+ const labels=await Promise.all([admin('logistics/'+sid+'/label','POST',{expectedRevision:1}),admin('logistics/'+sid+'/label','POST',{expectedRevision:1})]);const results=await Promise.all(labels.map(r=>json(r)));assert.equal(results.filter(r=>r.created).length,1);
+ const detail=await json(await admin('logistics/'+sid));assert.equal(detail.phase,'label_ready');assert.equal(detail.quote.packages.length,1);assert.equal(detail.quote.priceCents,1234);assert.equal(detail.trackingCode.startsWith('DEMO-'),true);
+ assert.equal((await json(await call('api/order/'+sid,'GET',undefined,{Cookie:sc}))).fulfillment.dispatchStatus,'preparing');
+ const printed=await admin('logistics/'+sid+'/print');assert.equal(printed.status,200);assert.match(await printed.text(),/SEM VALOR POSTAL/);
+ assert.equal((await call('admin/api/logistics/'+sid+'/print')).status,401);
+ await json(await admin('logistics/'+sid+'/tracking','POST',{status:'delivered',expectedRevision:0}),400);
+ const post=await json(await admin('logistics/'+sid+'/tracking','POST',{status:'posted',expectedRevision:0}));assert.equal(post.state,'posted');
+ assert.equal((await json(await admin('logistics/'+sid+'/tracking','POST',{status:'posted',expectedRevision:0}))).changed,false);
+ const shipped=await json(await call('api/order/'+sid,'GET',undefined,{Cookie:sc}));assert.equal(shipped.fulfillment.dispatchStatus,'shipped');assert.equal(shipped.fulfillment.trackingCode,detail.trackingCode);
+ await json(await admin('logistics/'+sid+'/tracking','POST',{status:'exception',expectedRevision:1}));
+ assert.equal((await json(await call('api/order/'+sid,'GET',undefined,{Cookie:sc}))).fulfillment.logisticsStatus,'exception');
+ await json(await admin('logistics/'+sid+'/tracking','POST',{status:'delivered',expectedRevision:1}),400);
+ await json(await admin('logistics/'+sid+'/tracking','POST',{status:'delivered',expectedRevision:2}));
+ assert.equal((await json(await call('api/order/'+sid,'GET',undefined,{Cookie:sc}))).fulfillment.dispatchStatus,'delivered');
+ await json(await admin('logistics/'+sid+'/tracking','POST',{status:'posted',expectedRevision:3}),400);
+ assert.equal((await query('SELECT count(*) n FROM logistics_shipments')).rows[0].n,'1');
+ assert.equal((await query('SELECT count(*) n FROM logistics_events')).rows[0].n,'4');
  assert.equal((await json(await admin('reports'))).freightCents,1234);
  const fake=await json(await call('api/checkout','POST',{...checkout,checkoutRequestId:randomUUID()}));
  await json(await admin('orders/'+fake.orderId+'/simulation','POST',{status:'pending'}));
@@ -125,4 +146,39 @@ test('HTTP: simulação opt-in, estoque real no banco, consentimento, cookie pri
  assert.equal((await json(await admin('notifications'))).unread,inbox.unread-1);
 
  
+});
+
+test('Logística: webhook assinado, fila isolada, consulta autenticada fictícia, retry, entrega e deduplicação',async t=>{
+ const {schema,pool,mediaDir,commerce,query}=await fixture(t);
+ const {buildShippingRequest,fixtureShippingQuotes,melhorEnvioGateway}=await import('../melhor-envio.mjs');
+ const {logisticsRepository}=await import('./logistics-repository.mjs');
+ const {createHmac}=await import('node:crypto');
+ const items=[{id:'capa',name:'Capa teste',quantity:1,priceCents:1000}],shipping={enabled:true,fromPostalCode:'00000000',dispatchDays:1,serviceIds:[1,2]},products=[{id:'capa',priceCents:1000,shipping:{enabled:true,weight:0.1,width:10,height:3,length:15}}];
+ const quote=fixtureShippingQuotes(buildShippingRequest({items,products,shipping,destination:'00000000'}))[0];
+ const {order}=await commerce.reserveOrder({requestKey:randomUUID(),fingerprint:randomBytes(32).toString('hex'),items,shippingCents:quote.priceCents,customer,fulfillment:{type:'shipping',label:quote.name,days:quote.days,address,shippingQuote:quote}});
+ await commerce.markSimulatedPending(order.id);await commerce.reconcileVerifiedPayment(payment(order,'12345'),{simulationActor:'admin'});
+ const orders=orderAdminRepository(pool,schema,'test');await orders.dispatch(order.id,{status:'preparing',expectedRevision:0,trackingCode:''},'admin');
+ const logistics=logisticsRepository(pool,schema,'test',{simulate:true});await logistics.label(order.id,'admin',1);
+ const shipment=(await query('SELECT id,tracking_code FROM logistics_shipments WHERE order_id=$1',[order.id])).rows[0];
+ let unavailable=true,status='posted',calls=0;
+ const gateway=melhorEnvioGateway({environment:'test',accessToken:'FAKE-TEST',userAgent:'Goldara Sandbox (teste@example.com)',fetchImpl:async(url,options)=>{
+   calls++;assert.ok(url.endsWith('/shipment/tracking'));assert.deepEqual(JSON.parse(options.body),{orders:[shipment.id]});
+   if(unavailable)throw Error('timeout fictício');
+   return Response.json({[shipment.id]:{status,tracking:shipment.tracking_code,posted_at:new Date(Date.now()-1000).toISOString(),delivered_at:new Date().toISOString(),recipient:{name:'fake'}}});
+ }});
+ const secret='fixture-logistics-secret-only',auth={username:'homologacao-admin',passwordHash:await passwordHash('senha-de-teste-123')};
+ const app=await createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials:auth,simulateSales:true,orderAccessKey:randomBytes(32).toString('hex'),fixtureShippingGateway:gateway,fixtureShippingSecret:secret});t.after(()=>app.close());
+ await app.listen({host:'127.0.0.1',port:0});const base='http://127.0.0.1:'+app.server.address().port;
+ const notify=(reported,valid=true)=>{const raw=JSON.stringify({event:'order.'+reported,data:{id:shipment.id,status:reported,recipient:{name:'fake@example.com'}}});return fetch(base+'/loja/api/logistics-webhook',{method:'POST',headers:{'Content-Type':'application/json','x-me-signature':valid?createHmac('sha256',secret).update(raw).digest('base64'):'wrong'},body:raw});};
+ assert.equal((await notify('posted',false)).status,401);assert.equal((await notify('posted')).status,200);assert.equal((await notify('posted')).status,200);
+ assert.equal((await query("SELECT count(*) n FROM outbox WHERE event_type='logistics.webhook_received'")).rows[0].n,'1');
+ assert.deepEqual(await app.shippingPipeline.runBatch(),{processed:0,retried:1});assert.equal((await orders.publicStatus(order.id)).fulfillment.dispatchStatus,'preparing');
+ unavailable=false;await query("UPDATE outbox SET available_at=now() WHERE event_type='logistics.webhook_received'");
+ await app.shippingPipeline.runBatch();assert.equal((await orders.publicStatus(order.id)).fulfillment.dispatchStatus,'shipped');
+ // Polling recovers a missed delivery webhook. Signed notice payload is never the source of truth.
+ status='delivered';assert.equal(await app.shippingPipeline.schedule(),1);await app.shippingPipeline.runBatch();
+ assert.equal((await orders.publicStatus(order.id)).fulfillment.dispatchStatus,'delivered');
+ assert.equal((await query('SELECT count(*) n FROM logistics_events')).rows[0].n,'3');
+ status='posted';await notify('posted');await app.shippingPipeline.runBatch();assert.equal((await orders.publicStatus(order.id)).fulfillment.dispatchStatus,'delivered');
+ assert.ok(calls>=3);assert.ok(!JSON.stringify((await query("SELECT payload FROM outbox WHERE event_type LIKE 'logistics.%'")).rows).includes('fake@example.com'));
 });

@@ -5,10 +5,10 @@ import {auditEvent} from './admin-audit.mjs';
 /** @typedef {import('pg').Pool} Pool */
 /** @typedef {import('pg').PoolClient} Client */
 /** @typedef {import('../commerce-types.js').Environment} Environment */
-/** @typedef {'MP_ACCESS_TOKEN'|'MP_WEBHOOK_SECRET'|'MELHOR_ENVIO_TOKEN'|'MELHOR_ENVIO_USER_AGENT'} Field */
+/** @typedef {'MP_ACCESS_TOKEN'|'MP_WEBHOOK_SECRET'|'MELHOR_ENVIO_TOKEN'|'MELHOR_ENVIO_USER_AGENT'|'MELHOR_ENVIO_WEBHOOK_SECRET'} Field */
 /** @typedef {'mercadoPago'|'melhorEnvio'} Provider */
 /** @typedef {{name:Field,key_version:number,iv:Buffer,tag:Buffer,ciphertext:Buffer,updated_at:Date}} Row */
-const providers=/** @type {const} */({mercadoPago:['MP_ACCESS_TOKEN','MP_WEBHOOK_SECRET'],melhorEnvio:['MELHOR_ENVIO_TOKEN','MELHOR_ENVIO_USER_AGENT']});
+const providers=/** @type {const} */({mercadoPago:['MP_ACCESS_TOKEN','MP_WEBHOOK_SECRET'],melhorEnvio:['MELHOR_ENVIO_TOKEN','MELHOR_ENVIO_USER_AGENT','MELHOR_ENVIO_WEBHOOK_SECRET']});
 const fields=Object.values(providers).flat();
 /** @param {unknown} value @returns {value is Provider} */
 function isProvider(value){return typeof value==='string'&&Object.hasOwn(providers,value)}
@@ -49,7 +49,7 @@ export function integrationVault(pool,schema,environment,{keyHex,allowWrite=fals
      updatedAt[row.name]=row.updated_at.toISOString();
      try{result[row.name]=!!decrypt(row)}catch{readable=false}
    }
-   return {writable:unlocked&&readable,readable,protected:!!key,locked:checkoutEnabled,environment,fields:result,mercadoPagoConfigured:result.MP_ACCESS_TOKEN&&result.MP_WEBHOOK_SECRET,melhorEnvioConfigured:result.MELHOR_ENVIO_TOKEN,updatedAt,fixturesOnly,providerVerified:false};
+   return {writable:unlocked&&readable,readable,protected:!!key,locked:checkoutEnabled,environment,fields:result,mercadoPagoConfigured:result.MP_ACCESS_TOKEN&&result.MP_WEBHOOK_SECRET,melhorEnvioConfigured:result.MELHOR_ENVIO_TOKEN,melhorEnvioWebhookConfigured:result.MELHOR_ENVIO_WEBHOOK_SECRET,updatedAt,fixturesOnly,providerVerified:false};
  }
  async function status(){return transaction(pool,name,async c=>summarize(await rows(c)))}
  /** Only for future trusted server-side gateway adapters, never a UI response. @param {Field} field */

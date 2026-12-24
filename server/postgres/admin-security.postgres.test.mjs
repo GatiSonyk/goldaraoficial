@@ -17,7 +17,7 @@ const admin='homologacao-admin';
 const testPassword='senha-exclusiva-de-teste';
 const keyHex=randomBytes(32).toString('hex');
 const values={MP_ACCESS_TOKEN:'FAKE-mp-access-test-fixture',MP_WEBHOOK_SECRET:'FAKE-mp-signature-test-fixture'};
-const me={MELHOR_ENVIO_TOKEN:'FAKE-me-token-fixture',MELHOR_ENVIO_USER_AGENT:'FAKE-application (test@example.com)'};
+const me={MELHOR_ENVIO_TOKEN:'FAKE-me-token-fixture',MELHOR_ENVIO_USER_AGENT:'FAKE-application (test@example.com)',MELHOR_ENVIO_WEBHOOK_SECRET:'FAKE-me-webhook-fixture'};
 async function fixture(t){
  const schema='goldara_test_'+randomBytes(8).toString('hex');
  validateTestTarget(connectionString,schema,origin);
@@ -84,7 +84,7 @@ test('cofre AES-GCM não retorna segredos, preserva campos em branco e separa am
  const a=vault();
  const before=await a.status();assert.equal(before.writable,true);assert.equal(before.mercadoPagoConfigured,false);
  const saved=await a.save('mercadoPago',values,admin);assert.equal(saved.mercadoPagoConfigured,true);assert.equal(saved.providerVerified,false);assert.ok(!JSON.stringify(saved).includes(values.MP_ACCESS_TOKEN));
- await a.save('melhorEnvio',me,admin);
+ const meSaved=await a.save('melhorEnvio',me,admin);assert.equal(meSaved.melhorEnvioWebhookConfigured,true);assert.ok(!JSON.stringify(meSaved).includes(me.MELHOR_ENVIO_WEBHOOK_SECRET));assert.equal(await a.get('MELHOR_ENVIO_WEBHOOK_SECRET'),me.MELHOR_ENVIO_WEBHOOK_SECRET);
  assert.equal(await vault().get('MP_ACCESS_TOKEN'),values.MP_ACCESS_TOKEN);
  assert.equal(await vault({},'live').get('MP_ACCESS_TOKEN'),'');
  const original=(await query("SELECT * FROM shop_integration_secrets WHERE name='MP_ACCESS_TOKEN' AND environment='test'")).rows[0];

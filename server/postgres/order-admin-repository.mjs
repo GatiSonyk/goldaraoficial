@@ -14,14 +14,14 @@ function summary(row){
  const f=row.fulfillment??{};
  // Never serialize a raw database row. No customer, address, payment ID,
  // tracking code, request fingerprint or consent data in a list/dashboard.
- return {id:row.id,status:row.status,dispatchStatus:row.dispatch_status,dispatchRevision:row.dispatch_revision,dispatchUpdatedAt:row.dispatch_updated_at,requiresReview:!!row.requires_review,createdAt:row.created_at,totalCents:number(row.total_cents),itemsCount:number(row.items_count),environment:row.environment,source:row.source,fulfillment:{type:f.type==='shipping'?'shipping':'pickup',label:typeof f.label==='string'?f.label:'',days:Number.isSafeInteger(f.days)?f.days:null,priceCents:number(row.shipping_cents)}};
+ return {id:row.id,status:row.status,dispatchStatus:row.dispatch_status,dispatchRevision:row.dispatch_revision,dispatchUpdatedAt:row.dispatch_updated_at,requiresReview:!!row.requires_review,logisticsManaged:!!row.logistics_managed,createdAt:row.created_at,totalCents:number(row.total_cents),itemsCount:number(row.items_count),environment:row.environment,source:row.source,fulfillment:{type:f.type==='shipping'?'shipping':'pickup',label:typeof f.label==='string'?f.label:'',days:Number.isSafeInteger(f.days)?f.days:null,priceCents:number(row.shipping_cents)}};
 }
 /** @param {Record<string,any>} row @param {Record<string,any>[]} lines */
 function detail(row,lines){
  const s=summary(row),c=row.customer??{},a=row.fulfillment?.address??{};
  const customer={name:typeof c.name==='string'?c.name:'',email:typeof c.email==='string'?c.email:'',phone:typeof c.phone==='string'?c.phone:''};
  const address=s.fulfillment.type==='shipping'?Object.fromEntries(['cep','state','city','district','street','number','complement'].filter(k=>typeof a[k]==='string').map(k=>[k,a[k]])):null;
- return {...s,simulated:row.preference_id==='sim-'+row.id&&row.payment_url===null,trackingCode:row.tracking_code??'',customer,fulfillment:{...s.fulfillment,address},items:lines.map(i=>({id:i.sku,name:i.name,quantity:number(i.quantity),priceCents:number(i.unit_price_cents)}))};
+ return {...s,logisticsQuoted:row.fulfillment?.shippingQuote?.simulated===true,simulated:row.preference_id==='sim-'+row.id&&row.payment_url===null,trackingCode:row.tracking_code??'',customer,fulfillment:{...s.fulfillment,address},items:lines.map(i=>({id:i.sku,name:i.name,quantity:number(i.quantity),priceCents:number(i.unit_price_cents)}))};
 }
 // Only fixed categories, never the original UTMs. Shared by list/report.
 const sourceSql=`CASE
@@ -36,7 +36,7 @@ const sourceSql=`CASE
 const columns=`o.id,o.environment,o.status,o.dispatch_status,o.dispatch_revision,o.dispatch_updated_at,o.created_at,o.total_cents,o.shipping_cents,
  jsonb_build_object('type',o.fulfillment->>'type','label',o.fulfillment->>'label','days',o.fulfillment->'days') AS fulfillment,
  (SELECT COALESCE(sum(quantity),0) FROM order_items i WHERE i.environment=o.environment AND i.order_id=o.id) AS items_count,
- EXISTS(SELECT 1 FROM payment_reviews p WHERE p.environment=o.environment AND p.order_id=o.id) AS requires_review,${sourceSql} AS source`;
+ EXISTS(SELECT 1 FROM payment_reviews p WHERE p.environment=o.environment AND p.order_id=o.id) AS requires_review, EXISTS(SELECT 1 FROM logistics_shipments s WHERE s.environment=o.environment AND s.order_id=o.id) AS logistics_managed,${sourceSql} AS source`;
 /** @param {Pool} pool @param {string} schema @param {Environment} environment */
 export function orderAdminRepository(pool,schema,environment){
  const name=validatedSchema(schema);if(!['test','live'].includes(environment))throw Error('Ambiente inválido.');
@@ -73,10 +73,10 @@ export function orderAdminRepository(pool,schema,environment){
  async function publicStatus(id){
    if(!UUID.test(id))return null;
    return transaction(pool,name,async c=>{
-     const r=await c.query("SELECT id,status,environment,total_cents,shipping_cents,dispatch_status,tracking_code,EXISTS(SELECT 1 FROM payment_reviews p WHERE p.environment=orders.environment AND p.order_id=orders.id) requires_review,jsonb_build_object('type',fulfillment->>'type','label',fulfillment->>'label','days',fulfillment->'days') AS fulfillment FROM orders WHERE environment=$1 AND id=$2",[environment,id]);
+     const r=await c.query("SELECT id,status,environment,total_cents,shipping_cents,dispatch_status,tracking_code,(SELECT state FROM logistics_shipments s WHERE s.environment=orders.environment AND s.order_id=orders.id) logistics_state,EXISTS(SELECT 1 FROM payment_reviews p WHERE p.environment=orders.environment AND p.order_id=orders.id) requires_review,jsonb_build_object('type',fulfillment->>'type','label',fulfillment->>'label','days',fulfillment->'days') AS fulfillment FROM orders WHERE environment=$1 AND id=$2",[environment,id]);
      if(!r.rowCount)return null;
      const o=r.rows[0],f=o.fulfillment??{},items=(await c.query('SELECT sku,name,quantity,unit_price_cents FROM order_items WHERE environment=$1 AND order_id=$2 ORDER BY sku',[environment,id])).rows;
-     return {id:o.id,status:o.requires_review&&o.status==='approved'?'review':o.status,environment:o.environment,totalCents:number(o.total_cents),items:items.map(i=>({id:i.sku,name:i.name,quantity:number(i.quantity),priceCents:number(i.unit_price_cents)})),fulfillment:{type:f.type,label:f.label,days:f.days,priceCents:number(o.shipping_cents),dispatchStatus:o.status==='approved'&&!o.requires_review?o.dispatch_status:null,trackingCode:o.status==='approved'&&!o.requires_review?o.tracking_code:null}};
+     return {id:o.id,status:o.requires_review&&o.status==='approved'?'review':o.status,environment:o.environment,totalCents:number(o.total_cents),items:items.map(i=>({id:i.sku,name:i.name,quantity:number(i.quantity),priceCents:number(i.unit_price_cents)})),fulfillment:{type:f.type,label:f.label,days:f.days,priceCents:number(o.shipping_cents),dispatchStatus:o.status==='approved'&&!o.requires_review?o.dispatch_status:null,trackingCode:o.status==='approved'&&!o.requires_review?o.tracking_code:null,logisticsStatus:o.status==='approved'&&!o.requires_review?o.logistics_state??null:null}};
    });
  }
  /** @param {string} id @param {{status?:unknown,trackingCode?:unknown,expectedRevision?:unknown}} input @param {string} actor */
@@ -87,6 +87,7 @@ export function orderAdminRepository(pool,schema,environment){
      const locked=await c.query('SELECT id FROM orders WHERE environment=$1 AND id=$2 FOR UPDATE',[environment,id]);if(!locked.rowCount)return null;
      const found=await readDetail(c,id);if(!found)return null;const {row}=found;
      if(row.status!=='approved'||row.requires_review)throw Error('Pagamento não confirmado ou em revisão. Não avance o recebimento.');
+     if(row.logistics_managed||(row.fulfillment?.shippingQuote?.simulated===true&&row.dispatch_status==='preparing'&&input.status!=='preparing'))throw Error('Envio controlado pela Central de Logística.');
      if(row.dispatch_revision!==input.expectedRevision)throw Error('O recebimento mudou. Atualize a página.');
      const shipping=row.fulfillment.type==='shipping',flow=shipping?['pending','preparing','shipped','delivered']:['pending','preparing','ready','collected'];
      const oldIndex=flow.indexOf(row.dispatch_status),next=flow.indexOf(/** @type {string} */(input.status));

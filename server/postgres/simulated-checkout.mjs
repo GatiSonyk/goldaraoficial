@@ -1,25 +1,24 @@
 // Test-only in-process adapter. No network calls, no real personal data,
 // no external payment preference or shipping label.
 import {checkoutFingerprint,checkoutRequestKey} from '../checkout-idempotency.mjs';
-import {canShip,validateCart,customerInfo,shippingAddress} from '../checkout.mjs';
+import {buildShippingRequest,fixtureShippingQuotes,publicShippingQuote} from '../melhor-envio.mjs';
+import {validateCart,customerInfo,shippingAddress} from '../checkout.mjs';
 import {TERMS_VERSION} from '../privacy-model.mjs';
 import {orderAccessCookie,verifyOrderAccess,orderAccessKeyValid} from '../order-access.mjs';
 const customerFixture={name:'Teste Goldara',email:'teste@example.com',phone:'00000000000'};
 const shippingFixture={cep:'00000000',state:'RS',city:'Teste',district:'Teste',street:'Teste',number:'0',complement:''};
-const quote={serviceId:'1',name:'Frete fictício — não contratado',priceCents:1234,days:5};
 export function simulatedCheckout({schema,origin,accessKey,commerce,orders,config}){
  if(!/^goldara_test_[a-f0-9]{16}$/.test(schema)||!orderAccessKeyValid(accessKey)||!['https://localhost','https://127.0.0.1'].some(s=>origin===s||origin.startsWith(s+':')))throw Error('Simulação exige configuração local exclusiva.');
  const pickupReady=c=>c.fulfillment?.pickup?.enabled===true&&Number.isSafeInteger(c.fulfillment.pickup.preparationDays)&&c.fulfillment.pickup.preparationDays>=0&&!!c.fulfillment.pickup.label;
- const shippingReady=c=>c.fulfillment?.shipping?.enabled===true;
+ const shippingReady=c=>c.fulfillment?.shipping?.enabled===true&&/^\d{8}$/.test(c.fulfillment.shipping.fromPostalCode)&&c.fulfillment.shipping.serviceIds?.some(n=>n===1||n===2)&&Number.isSafeInteger(c.fulfillment.shipping.dispatchDays);
  const ready=c=>pickupReady(c)||shippingReady(c);
  const verify=(req,id)=>verifyOrderAccess(req.headers.cookie||'',id,origin,accessKey);
  function planned(input,c){return validateCart(input,c.products,p=>p.stockAvailable)}
  function quotes(input,c,items){
    if(!shippingReady(c)||String(input.cep).replace(/\D/g,'')!==shippingFixture.cep)throw Error('Simulação: use CEP 00000-000 e configure envio no painel.');
-   if(!items.every(i=>canShip(c.products.find(p=>p.id===i.id))))throw Error('Um item não possui dimensões para envio.');
-   return [quote];
+   return fixtureShippingQuotes(buildShippingRequest({items,products:c.products,shipping:c.fulfillment.shipping,destination:shippingFixture.cep}));
  }
- async function freight(data){const c=await config();return {quotes:quotes(data,c,planned(data.items,c))};}
+ async function freight(data){const c=await config();return {quotes:quotes(data,c,planned(data.items,c)).map(publicShippingQuote)};}
  function customer(data){
    const c=customerInfo(data);
    if(Object.entries(customerFixture).some(([k,v])=>c[k]!==v))throw Error('Somente dados fictícios: Teste Goldara, teste@example.com, 00000000000.');
@@ -45,9 +44,9 @@ export function simulatedCheckout({schema,origin,accessKey,commerce,orders,confi
    const c=await config(),items=planned(data.items,c);let fulfillment;
    if(f.type==='pickup'&&pickupReady(c))fulfillment={type:'pickup',label:c.fulfillment.pickup.label,days:c.fulfillment.pickup.preparationDays,priceCents:0};
    else if(f.type==='shipping'){
-     const offered=quotes({cep:f.address.cep},c,items)[0];
-     if(f.serviceId!==offered.serviceId||f.expectedPriceCents!==offered.priceCents||f.expectedDays!==offered.days)throw Error('Frete fictício alterado. Calcule novamente.');
-     fulfillment={type:'shipping',label:offered.name,days:offered.days,priceCents:offered.priceCents,serviceId:offered.serviceId,address:shippingFixture};
+     const offered=quotes({cep:f.address.cep},c,items).find(q=>q.serviceId===f.serviceId);
+     if(!offered||f.expectedPriceCents!==offered.priceCents||f.expectedDays!==offered.days)throw Error('Frete fictício alterado. Calcule novamente.');
+     fulfillment={type:'shipping',label:offered.name,days:offered.days,priceCents:offered.priceCents,serviceId:offered.serviceId,address:shippingFixture,shippingQuote:offered};
    }else throw Error('Recebimento indisponível.');
    const reserved=await commerce.reserveOrder({requestKey:key,fingerprint,items,shippingCents:fulfillment.priceCents,customer:person,fulfillment,acceptedTerms:true,privacyConsent:data.privacyConsent,trackingApproved:false});
    const order=await commerce.markSimulatedPending(reserved.order.id);

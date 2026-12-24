@@ -45,7 +45,7 @@ test('migração v2 preserva dados v1, não altera checksum e aceita rascunho se
  assert.deepEqual(await repo.getStock('capa'),{onHand:2,reserved:0,available:2});
  await assert.rejects(repo.reserveOrder(intent()),/alterado/);
  await assert.rejects(catalog.save({revision:(await catalog.list()).revision,product:{...draft,active:true}},'capa','admin-test'),/Para publicar/);
- assert.equal((await query('SELECT COUNT(*) n FROM schema_migrations')).rows[0].n,'6');
+ assert.equal((await query('SELECT COUNT(*) n FROM schema_migrations')).rows[0].n,'7');
 });
 test('catálogo, estoque e reservas compartilham SKU; revisão antiga nunca repõe unidade vendida',async t=>{
  const {catalog,repo,query}=await fixture(t);
