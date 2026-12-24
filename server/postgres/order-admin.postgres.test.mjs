@@ -110,5 +110,19 @@ test('HTTP: simulação opt-in, estoque real no banco, consentimento, cookie pri
  for(const [i,stage] of ['preparing','shipped','delivered'].entries())await json(await admin('orders/'+sid+'/fulfillment','PATCH',{status:stage,expectedRevision:i,trackingCode:i===0?'':'TESTE123'}));
  assert.equal((await json(await call('api/order/'+sid,'GET',undefined,{Cookie:sc}))).fulfillment.trackingCode,'TESTE123');
  assert.equal((await json(await admin('reports'))).freightCents,1234);
+ const fake=await json(await call('api/checkout','POST',{...checkout,checkoutRequestId:randomUUID()}));
+ await json(await admin('orders/'+fake.orderId+'/simulation','POST',{status:'pending'}));
+ await json(await admin('orders/'+fake.orderId+'/simulation','POST',{status:'cancelled'}));
+ await json(await admin('orders/'+fake.orderId+'/simulation','POST',{status:'cancelled'}));
+ const closed=await json(await admin('orders/'+fake.orderId));assert.equal(closed.status,'cancelled');assert.equal(closed.paymentAttempts[0].status,'cancelled');
+ assert.equal((await commerce.getStock('capa')).reserved,0);
+ const inbox=await json(await admin('notifications'));assert.ok(inbox.unread>0);
+ assert.equal(inbox.notifications.filter(n=>n.type==='order.cancelled').length,1);
+ await json(await call('admin/api/notifications'),401);
+ const notification=inbox.notifications[0];
+ await json(await admin('notifications/'+notification.id+'/read','POST',{}, {'x-csrf-token':'wrong'}),403);
+ await json(await admin('notifications/'+notification.id+'/read','POST',{}));
+ assert.equal((await json(await admin('notifications'))).unread,inbox.unread-1);
+
  
 });

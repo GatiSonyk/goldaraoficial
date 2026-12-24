@@ -15,7 +15,7 @@ function error(res,status,message){reply(res,status,{error:message})}
 async function readBody(req,max){const sizeHeader=Number(req.headers['content-length']||0);if(sizeHeader>max)throw Error('Arquivo ou solicitação acima do limite permitido.');let size=0,parts=[];for await(const chunk of req.shopPayload??req){size+=chunk.length;if(size>max)throw Error('Arquivo ou solicitação acima do limite permitido.');parts.push(chunk)}return Buffer.concat(parts)}
 async function jsonBody(req){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw Error('Formato da solicitação inválido.');try{return JSON.parse((await readBody(req,64000)).toString('utf8')||'{}')}catch(e){throw Error('Dados inválidos ou acima do limite.')}}
 
-export function createAdminPanel({db,origin,mode,cfgPath,seedPath,mediaDir,privatePath,committedUnits,checkoutReady,shippingReady,pickupReady,getStoreConfig,integrations,getMetaSummary,catalogAdapter,authOptions,authAdapter,auditAdapter,orderAdapter,simulationAdapter,transactionalAudit=false,integrationWrites=false,catalogOnly=false}){
+export function createAdminPanel({db,origin,mode,cfgPath,seedPath,mediaDir,privatePath,committedUnits,checkoutReady,shippingReady,pickupReady,getStoreConfig,integrations,getMetaSummary,catalogAdapter,authOptions,authAdapter,auditAdapter,orderAdapter,notificationAdapter,simulationAdapter,transactionalAudit=false,integrationWrites=false,catalogOnly=false}){
 if(!db&&(!catalogAdapter||!authAdapter||!auditAdapter||(!catalogOnly&&!orderAdapter)))throw Error('Adaptadores administrativos obrigatórios.');
 const auth=authAdapter||createAdminAuth(db,{...(authOptions||resolveAdminCredentials(process.env)),origin});
 const catalog=catalogAdapter||catalogStore({cfgPath,seedPath,mediaDir,privatePath,committedUnits});
@@ -41,6 +41,8 @@ if(route==='session'&&method==='GET'){const s=await auth.session(req);return rep
 if(route==='login'&&method==='POST'){if(!auth.originValid(req))return error(res,403,'Origem não autorizada.');const result=await auth.login(req,res,await jsonBody(req));return result.data?reply(res,result.status,result.data):error(res,result.status,result.error)}
 const s=await auth.session(req);if(!s)return error(res,401,'Faça login para acessar o painel.');if(s.role!==MASTER_ROLE)return error(res,403,'Acesso MASTER necessário.');if(!['GET','HEAD'].includes(method)&&(!auth.originValid(req)||!auth.csrfValid(req,s)))return error(res,403,'Solicitação não autorizada. Atualize a sessão.');
 if(route==='logout'&&method==='POST'){await auth.logout(req,res);return reply(res,200,{ok:true})}
+if(notificationAdapter&&route==='notifications'&&method==='GET')return reply(res,200,await notificationAdapter.list());
+const notification=route.match(/^notifications\/([0-9a-f-]{36})\/read$/i);if(notificationAdapter&&notification&&method==='POST')return await notificationAdapter.markRead(notification[1])?reply(res,200,{ok:true}):error(res,404,'Notificação não encontrada.');
 if(route==='dashboard'&&method==='GET')return reply(res,200,await dashboard());
 if((catalogOnly&&!orderAdapter&&(route==='reports'||route==='orders'||route.startsWith('orders/')))||(transactionalAudit&&route==='settings/integrations'&&!integrationWrites))return error(res,409,'Recurso ainda não conectado na homologação PostgreSQL.');
 if(route==='products'&&method==='GET')return reply(res,200,await catalog.list());

@@ -124,3 +124,45 @@ test('PostgreSQL guarda escolha e contrato separados; atribuição sem consentim
  assert.deepEqual(second.attribution,{utm_source:'instagram',utm_medium:'direct',utm_content:'eu_quero',utm_campaign:'goldara_capa'});assert.equal(second.privacy_context.optionalConsent.marketing,false);
  assert.ok(!JSON.stringify(second).includes('privado@example.com'));
 });
+
+test('pipeline: criação exclusiva, webhook durável, retry, baixa única, caixa de entrada e reserva pendente',async t=>{
+ const {repo,pool,schema,query}=await fixture(t);
+ const {paymentPipeline}=await import('./payment-pipeline.mjs');
+ const {notificationRepository}=await import('./notifications.mjs');
+ const {mercadoPagoGateway,startPaymentCheckout}=await import('../mercado-pago.mjs');
+ const {createHmac}=await import('node:crypto');
+ await repo.createSku(sku('pipeline',3));
+ const {order}=await repo.reserveOrder(intent([line('pipeline')]));
+ let posts=0,fail=true,status='pending',paymentOrder=order.id, providerTimestamp=Date.now();
+ const gateway=mercadoPagoGateway({environment:'test',accessToken:'TEST-FAKE',sellerId:'456',fetchImpl:async(url,options)=>{
+   if(options.method==='POST'){posts++;return Response.json({id:'pref-fixture-'+order.id,sandbox_init_point:'https://sandbox.mercadopago.com.br/checkout/fixture'});}
+   if(fail)throw Error('indisponibilidade fictícia');
+   if(url.includes('/search?'))return Response.json({results:[{id:123}]});
+   return Response.json({id:123,collector_id:456,live_mode:false,external_reference:paymentOrder,status,transaction_amount:10,currency_id:'BRL',date_last_updated:new Date(providerTimestamp).toISOString(),payer:{email:'fake@example.com'}});
+ }});
+ const start=()=>startPaymentCheckout({commerce:repo,gateway,orderId:order.id,origin:'https://example.com'});
+ await Promise.all([start(),start(),start()]);assert.equal(posts,1);assert.equal((await repo.getOrder(order.id)).status,'pending');
+ const pipeline=paymentPipeline({pool,schema,environment:'test',gateway,webhookSecret:'fixture-webhook-secret-only',commerce:repo});
+ const ts=String(Math.floor(Date.now()/1000));
+ const sign=requestId=>({url:'/loja/api/webhook?type=payment&data.id=123',headers:{'x-request-id':requestId,'x-signature':'ts='+ts+',v1='+createHmac('sha256','fixture-webhook-secret-only').update('id:123;request-id:'+requestId+';ts:'+ts+';').digest('hex')}});
+ assert.equal((await pipeline.acceptWebhook({...sign('a'),headers:{}})).status,401);
+ await Promise.all([pipeline.acceptWebhook(sign('a')),pipeline.acceptWebhook(sign('a'))]);
+ assert.equal((await query("SELECT count(*) n FROM outbox WHERE event_type='payment.webhook_received'")).rows[0].n,'1');
+ assert.deepEqual(await pipeline.runBatch(),{processed:0,retried:1});
+ await query("UPDATE outbox SET available_at=now() WHERE event_type='payment.webhook_received'");
+ fail=false;assert.deepEqual(await pipeline.runBatch(),{processed:1,retried:0});
+ assert.deepEqual(await repo.getStock('pipeline'),{onHand:3,reserved:1,available:2});
+ status='cancelled';providerTimestamp+=1000;await pipeline.schedulePending();await pipeline.runBatch();
+ assert.equal((await repo.getOrder(order.id)).status,'pending');assert.equal((await repo.getStock('pipeline')).reserved,1);
+ status='approved';providerTimestamp+=1000;
+ await Promise.all([pipeline.acceptWebhook(sign('b')),pipeline.acceptWebhook(sign('c'))]);
+ await Promise.all([pipeline.runBatch(),pipeline.runBatch()]);
+ assert.equal((await repo.getOrder(order.id)).status,'approved');assert.deepEqual(await repo.getStock('pipeline'),{onHand:2,reserved:0,available:2});
+ assert.equal((await query("SELECT count(*) n FROM stock_movements WHERE kind='consume'")).rows[0].n,'1');
+ const notifications=notificationRepository(pool,schema,'test'),inbox=await notifications.list();
+ assert.equal(inbox.unread,4);assert.ok(!JSON.stringify(inbox).includes('fake@example.com'));
+ assert.equal(inbox.notifications.filter(n=>n.type==='payment.approved').length,1);
+ assert.equal(await notifications.markRead(inbox.notifications[0].id),true);assert.equal(await notifications.markRead(inbox.notifications[0].id),true);
+ assert.equal((await notifications.list()).unread,3);assert.equal((await notificationRepository(pool,schema,'live').list()).unread,0);
+ assert.equal((await query("SELECT count(*) n FROM outbox WHERE event_type='order.reserved' AND state='pending'")).rows[0].n,'1');
+});

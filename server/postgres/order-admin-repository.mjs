@@ -66,7 +66,7 @@ export function orderAdminRepository(pool,schema,environment){
  }
  /** @param {string} id @param {string} actor */
  async function getDetail(id,actor){
-   return transaction(pool,name,async c=>{const found=await readDetail(c,id);if(!found)return null;await auditEvent(c,environment,actor,'order_view',id);return detail(found.row,found.items)});
+   return transaction(pool,name,async c=>{const found=await readDetail(c,id);if(!found)return null;await auditEvent(c,environment,actor,'order_view',id);const attempts=(await c.query('SELECT status,amount_cents,refunded_cents,provider_updated_at FROM payment_attempts WHERE environment=$1 AND order_id=$2 ORDER BY provider_updated_at DESC LIMIT 30',[environment,id])).rows;return {...detail(found.row,found.items),paymentAttempts:attempts.map(a=>({status:a.status,amountCents:number(a.amount_cents),refundedCents:number(a.refunded_cents),updatedAt:a.provider_updated_at}))}});
  }
  /** Public status only after caller verifies signed access cookie; no personal data.
   * @param {string} id */

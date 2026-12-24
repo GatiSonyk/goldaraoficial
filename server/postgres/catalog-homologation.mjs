@@ -19,6 +19,8 @@ import {auditRepository} from './admin-audit.mjs';
 import {integrationVault} from './integration-vault.mjs';
 import {orderAdminRepository} from './order-admin-repository.mjs';
 import {commerceRepository} from './commerce-repository.mjs';
+import {notificationRepository} from './notifications.mjs';
+import {paymentPipeline} from './payment-pipeline.mjs';
 import {simulatedCheckout} from './simulated-checkout.mjs';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2','.ico':'image/x-icon'};
@@ -31,7 +33,7 @@ function json(res,status,data){res.writeHead(status,{'Content-Type':'application
 function publicProduct(p,buyable=false){
  return {...variantInfo(p),id:p.id,name:p.name,brand:p.brand,category:p.category,description:p.description,compatibility:p.compatibility,condition:p.condition,warranty:p.warranty,featured:p.featured===true,installmentsMax:maxInstallments(p.installmentsMax),image:p.image,images:p.images.filter(safeImage),video:localMediaName(p.video)&&/\.(mp4|webm)$/i.test(p.video)?p.video:null,instagramUrl:normalizeInstagramPost(p.instagramUrl),priceCents:p.priceCents,compareAtCents:p.compareAtCents,stock:p.stockAvailable,available:buyable&&p.stockAvailable>0};
 }
-export async function createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials,vaultKeyHex,simulateSales=false,orderAccessKey,logLevel='silent'}){
+export async function createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials,vaultKeyHex,simulateSales=false,orderAccessKey,fixtureGateway,fixtureWebhookSecret,logLevel='silent'}){
  validateTestTarget(connectionString,schema,origin);
  if(!mediaDir||!adminCredentials?.username||!/^scrypt:[0-9a-f]{32}:[0-9a-f]{64}$/.test(adminCredentials?.passwordHash||''))throw Error('Configure diretório de mídia e credenciais administrativas exclusivos de teste.');
  const pool=new pg.Pool({connectionString,max:5,connectionTimeoutMillis:5000});
@@ -46,9 +48,14 @@ export async function createCatalogHomologation({connectionString,schema,origin,
    if(!auth.configured)throw Error('Conta administrativa inválida.');
    const integrations=integrationVault(pool,schema,'test',{keyHex:vaultKeyHex,allowWrite:true,checkoutEnabled:false,fixturesOnly:true});
    const orderAdapter=orderAdminRepository(pool,schema,'test');
-   const simulation=simulateSales===true?simulatedCheckout({schema,origin,accessKey:orderAccessKey,commerce:commerceRepository(pool,schema,'test'),orders:orderAdapter,config}):null;
+   const commerce=commerceRepository(pool,schema,'test');
+   const notifications=notificationRepository(pool,schema,'test');
+   // Only explicit injected test fixtures. CLI cannot activate provider access.
+   if(fixtureGateway&&fixtureGateway.environment!=='test')throw Error('Somente gateway de teste.');
+   const pipeline=fixtureGateway?paymentPipeline({pool,schema,environment:'test',gateway:fixtureGateway,webhookSecret:fixtureWebhookSecret,commerce}):null;
+   const simulation=simulateSales===true?simulatedCheckout({schema,origin,accessKey:orderAccessKey,commerce,orders:orderAdapter,config}):null;
    const checkoutReady=simulation?.ready||disabled,pickupReady=simulation?.pickupReady||disabled,shippingReady=simulation?.shippingReady||disabled;
-   const admin=createAdminPanel({orderAdapter,simulationAdapter:simulation?.payment,origin,mode:'test',mediaDir,checkoutReady,shippingReady,pickupReady,getStoreConfig:config,integrations,catalogAdapter:catalog,authAdapter:auth,auditAdapter:auditRepository(pool,schema,'test'),transactionalAudit:true,integrationWrites:typeof vaultKeyHex==='string'&&/^[a-fA-F0-9]{64}$/.test(vaultKeyHex),catalogOnly:false,getMetaSummary:async()=>({...feedSummary((await config()).products,p=>p.stockAvailable,origin,false),environment:'test',checkoutEnabled:false,feedEnabled:false})});
+   const admin=createAdminPanel({notificationAdapter:notifications,orderAdapter,simulationAdapter:simulation?.payment,origin,mode:'test',mediaDir,checkoutReady,shippingReady,pickupReady,getStoreConfig:config,integrations,catalogAdapter:catalog,authAdapter:auth,auditAdapter:auditRepository(pool,schema,'test'),transactionalAudit:true,integrationWrites:typeof vaultKeyHex==='string'&&/^[a-fA-F0-9]{64}$/.test(vaultKeyHex),catalogOnly:false,getMetaSummary:async()=>({...feedSummary((await config()).products,p=>p.stockAvailable,origin,false),environment:'test',checkoutEnabled:false,feedEnabled:false})});
    const dist=resolve(root,'dist');
    const handle=async(req,res)=>{
      res.setHeader('X-Robots-Tag','noindex,nofollow');
@@ -71,6 +78,12 @@ export async function createCatalogHomologation({connectionString,schema,origin,
        const result=await simulation.publicStatus(req,path.split('/').pop());
        return result?json(res,200,{...result,simulation:true}):json(res,404,{error:'Pedido não localizado neste navegador.'});
      }
+     if(pipeline&&path==='/loja/api/webhook'&&req.method==='POST'){
+       // Server only trusts signed URL parameters and independently fetched payment data.
+       let size=0;for await(const chunk of req.shopPayload??req){size+=chunk.length;if(size>32000)return json(res,413,{error:'Notificação acima do limite.'});}
+       const result=await pipeline.acceptWebhook({url:req.url,headers:req.headers});
+       return json(res,result.status,{ok:result.status===200});
+     }
      if(path.startsWith('/loja/api/')||path==='/loja/feed-meta.csv')return json(res,409,{error:'Operação externa desativada na homologação local.'});
      if(!['GET','HEAD'].includes(req.method))return json(res,405,{error:'Método não permitido.'});
      if(path==='/loja'||path==='/loja/admin'){res.writeHead(308,{Location:path+'/'});return res.end();}
@@ -86,7 +99,11 @@ export async function createCatalogHomologation({connectionString,schema,origin,
      const stream=createReadStream(filename);stream.on('error',()=>res.destroy());stream.pipe(res);
    };
    const app=createHttpServer({handle,logLevel});
-   app.addHook('onClose',async()=>{await pool.end()});
+   if(pipeline)app.decorate('paymentPipeline',pipeline);
+   let inFlight=null;
+   const timer=pipeline?setInterval(()=>{if(!inFlight)inFlight=(async()=>{await pipeline.schedulePending();await pipeline.runBatch();})().catch(()=>{}).finally(()=>{inFlight=null});},5000):null;
+   timer?.unref();
+   app.addHook('onClose',async()=>{if(timer)clearInterval(timer);await inFlight;await pool.end()});
    return app;
  }catch(e){await pool.end();throw e;}
 }

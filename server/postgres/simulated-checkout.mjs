@@ -58,11 +58,15 @@ export function simulatedCheckout({schema,origin,accessKey,commerce,orders,confi
    const order=await commerce.getOrder(id);
    if(!order||order.preferenceId!=='sim-'+id||order.paymentUrl!==null)throw Error('Pedido fictício não encontrado.');
    const status=data?.status;
-   if(status!=='approved'&&status!=='refunded')throw Error('Escolha aprovar ou estornar a simulação.');
+   if(!['approved','refunded','pending','cancelled'].includes(status))throw Error('Status de simulação inválido.');
+   if(['pending','cancelled'].includes(status)&&order.status!=='pending'&&!(status==='cancelled'&&order.status==='cancelled'))throw Error('Pedido não está pendente.');
+   if(status==='cancelled'&&order.status==='cancelled')return {result:'duplicate'};
    if(status==='approved'&&!['pending','approved'].includes(order.status)||status==='refunded'&&!['approved','refunded'].includes(order.status))throw Error('Status de simulação inválido.');
    if(status==='approved'&&order.status==='pending'&&Date.parse(order.preferenceExpiresAt)<=Date.now())throw Error('Simulação vencida; não confirme.');
    const paymentId=BigInt('0x'+id.replace(/-/g,'').slice(0,20)).toString();
-   return commerce.reconcileVerifiedPayment({environment:'test',orderId:id,externalReference:id,paymentId,status,amountCents:order.totalCents,refundedCents:status==='refunded'?order.totalCents:0,currency:'BRL',providerUpdatedAt:new Date().toISOString()},{simulationActor:actor});
+   const result=await commerce.reconcileVerifiedPayment({environment:'test',orderId:id,externalReference:id,paymentId,status,amountCents:order.totalCents,refundedCents:status==='refunded'?order.totalCents:0,currency:'BRL',providerUpdatedAt:new Date().toISOString()},{simulationActor:actor});
+   if(status==='cancelled')return commerce.releaseVerifiedUnpaidOrder({environment:'test',orderId:id,preferenceId:order.preferenceId,providerClosed:true,noSuccessfulOrPendingPayments:true,evidenceReference:'sim-'+id,verifiedAt:new Date().toISOString()},{simulationActor:actor});
+   return result;
  }
  return {pickupReady,shippingReady,ready,freight,checkout,payment,cookie:id=>orderAccessCookie(id,origin,accessKey),publicStatus:(req,id)=>verify(req,id)?orders.publicStatus(id):null};
 }
