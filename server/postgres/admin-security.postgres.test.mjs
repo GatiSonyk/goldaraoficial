@@ -9,7 +9,7 @@ import {migrateCommerce,transaction} from './connection.mjs';
 import {createCatalogHomologation,validateTestTarget} from './catalog-homologation.mjs';
 import {createPostgresAdminAuth} from './admin-auth.mjs';
 import {integrationVault} from './integration-vault.mjs';
-import {passwordHash} from '../admin-auth.mjs';
+import {passwordHash,resolveAdminCredentials} from '../admin-auth.mjs';
 import {catalogRepository} from './catalog-repository.mjs';
 const connectionString=process.env.GOLDARA_TEST_DATABASE_URL;
 const origin='https://localhost:8443';
@@ -158,4 +158,19 @@ test('HTTP real do painel: cofre protegido por sessão/CSRF e persistente após 
  const checkout=await fetch(base+'/loja/api/checkout',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:'{}'});assert.ok(checkout.status>=400);
  assert.equal((await query('SELECT count(*) n FROM orders')).rows[0].n,'0');
  await json(await call('logout','POST',{}));assert.equal((await call('settings')).status,401);
+});
+
+
+test('MASTER PostgreSQL: e-mail explícito substitui identidade anterior, papel atribuído no servidor',async t=>{
+ const {pool,schema}=await fixture(t);
+ const hash=await passwordHash(testPassword);
+ const oldAuth=createPostgresAdminAuth(pool,schema,'test',{username:admin,passwordHash:hash,origin});
+ const prior=await login(oldAuth);assert.equal(prior.r.status,200);
+ const options=resolveAdminCredentials({SHOP_HOMOLOGATION_MASTER_EMAIL:'Master@example.com',SHOP_HOMOLOGATION_MASTER_PASSWORD_HASH:hash},'SHOP_HOMOLOGATION');
+ const auth=createPostgresAdminAuth(pool,schema,'test',{...options,origin});
+ assert.equal(await auth.session(request(prior.cookie)),null);
+ const denied=await auth.login(request(),response(),{username:admin,password:testPassword,role:'master'});assert.equal(denied.status,401);
+ const res=response(),valid=await auth.login(request(),res,{username:'MASTER@EXAMPLE.COM',password:testPassword});
+ assert.equal(valid.status,200);assert.equal(valid.data.user,'master@example.com');assert.equal(valid.data.role,'master');
+ assert.equal((await auth.session(request(res.headers['Set-Cookie'].split(';')[0]))).role,'master');
 });

@@ -33,7 +33,7 @@ Publicar fotos reais/compatibilidades, revisar garantia e procedência. Não cad
 Configuração de Mercado Pago/Melhor Envio pendente de credenciais e teste real; catálogo vazio. Prazo de preparação/despacho, pagamento, segurança, operação, cadastro de produtos e política necessitam validação. Sem integração automática ao CRM e sem alteração do site atual.
 
 ## Painel administrativo (homologação)
-- URL do módulo: /loja/admin/ (não indexável). Uma conta administrativa inicial; não há senha padrão. Defina SHOP_ADMIN_USERNAME e SHOP_ADMIN_PASSWORD_HASH no ambiente privado do processo, somente com PUBLIC_ORIGIN HTTPS. Para gerar o hash sem colocar a senha nos argumentos do shell, no terminal seguro:
+- URL do módulo: /loja/admin/ (não indexável). Uma conta MASTER individual, com acesso integral; não há senha padrão, cadastro público ou concessão por e-mail sem autenticação. Defina SHOP_MASTER_EMAIL e SHOP_MASTER_PASSWORD_HASH juntos no ambiente privado do processo, somente com PUBLIC_ORIGIN HTTPS. Os dois campos vazios mantêm a conta legada durante a transição; configuração MASTER parcial/inválida bloqueia acesso em vez de recorrer à conta legada. A atualização e a troca de identidade ou senha invalidam sessões anteriores. Não versionar o e-mail real nem o hash. Para gerar o hash sem colocar a senha nos argumentos do shell, no terminal seguro:
   ```bash
   read -rs -p 'Senha administrativa (mínimo 12 caracteres): ' ADMIN_PASSWORD; echo
   printf '%s' "$ADMIN_PASSWORD" | npm run --silent shop:admin-password

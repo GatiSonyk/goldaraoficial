@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawn} from 'node:child_process';import {randomUUID} from 'node:crypto';import {DatabaseSync} from 'node:sqlite';import {passwordHash,checkPassword} from './admin-auth.mjs';import {integrationStore} from './integrations.mjs';
+import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawn} from 'node:child_process';import {randomUUID} from 'node:crypto';import {DatabaseSync} from 'node:sqlite';import {passwordHash,checkPassword,createAdminAuth,resolveAdminCredentials} from './admin-auth.mjs';import {integrationStore} from './integrations.mjs';
 test('hash administrativo: validação e salt aleatório',async()=>{const hash=await passwordHash('senha-de-teste-123');assert.equal(await checkPassword('senha-de-teste-123',hash),true);assert.equal(await checkPassword('senha-errada',hash),false);assert.notEqual(hash,await passwordHash('senha-de-teste-123'));await assert.rejects(passwordHash('curta'))});
 test('painel protegido: cadastro, mídia, preços, revisão, pedidos, estoque e logout',{timeout:25000},async t=>{
 const dir=await mkdtemp(join(tmpdir(),'goldara-admin-')),cfg=join(dir,'catalog.json'),dbPath=join(dir,'orders.sqlite');
@@ -30,3 +30,31 @@ await json(await call('logout','POST',{}));assert.equal((await call('products'))
 });
 
 test('cofre isolado por ambiente, chave obrigatória e escrita bloqueada durante checkout',()=>{const db=new DatabaseSync(':memory:'),key='a'.repeat(64),env={SHOP_INTEGRATIONS_KEY:key};const test=integrationStore(db,{mode:'test',privateStorage:true,env});test.save('melhorEnvio',{MELHOR_ENVIO_TOKEN:'fake-test-token'});assert.equal(test.get('MELHOR_ENVIO_TOKEN'),'fake-test-token');const live=integrationStore(db,{mode:'live',privateStorage:true,env});assert.equal(live.get('MELHOR_ENVIO_TOKEN'),'');const missing=integrationStore(db,{mode:'test',privateStorage:true,env:{}});assert.equal(missing.status().readable,false);assert.throws(()=>missing.get('MELHOR_ENVIO_TOKEN'));const locked=integrationStore(db,{mode:'test',privateStorage:true,env:{...env,ENABLE_CHECKOUT:'true'}});assert.equal(locked.status().writable,false);assert.throws(()=>locked.save('melhorEnvio',{MELHOR_ENVIO_TOKEN:'new-test-token'}));assert.throws(()=>test.save('mercadoPago',{unknown:'fake'}));db.close()});
+
+
+test('MASTER: e-mail único, autenticação no servidor, sem fallback de senha e sessão com papel protegido',async()=>{
+ const hash=await passwordHash('senha-master-exclusiva-ficticia'),origin='https://teste.goldara.local';
+ const legacy={SHOP_ADMIN_USERNAME:'antigo-admin',SHOP_ADMIN_PASSWORD_HASH:hash};
+ const configured={...legacy,SHOP_MASTER_EMAIL:'  MASTER@example.com  ',SHOP_MASTER_PASSWORD_HASH:hash};
+ const options=resolveAdminCredentials(configured);
+ assert.deepEqual(options,{username:'master@example.com',passwordHash:hash,emailLogin:true});
+ const db=new DatabaseSync(':memory:');
+ try{
+  const previous=createAdminAuth(db,{...resolveAdminCredentials(legacy),origin});
+  const headers={};const res={setHeader(k,v){headers[k]=v;}};
+  const req={headers:{origin,cookie:''},socket:{remoteAddress:'127.0.0.1'}};
+  const old=await previous.login(req,res,{username:'antigo-admin',password:'senha-master-exclusiva-ficticia'});
+  assert.equal(old.status,200);const oldCookie=headers['Set-Cookie'].split(';')[0];
+  const disabled=createAdminAuth(db,{...resolveAdminCredentials({...legacy,SHOP_MASTER_EMAIL:'master@example.com'}),origin});
+  assert.equal(disabled.configured,false);
+  assert.equal((await disabled.login(req,res,{username:'antigo-admin',password:'senha-master-exclusiva-ficticia'})).status,503);
+  const auth=createAdminAuth(db,{...options,origin});
+  assert.equal(auth.session({...req,headers:{origin,cookie:oldCookie}}),null);
+  assert.equal((await auth.login(req,res,{username:'antigo-admin',password:'senha-master-exclusiva-ficticia'})).status,401);
+  assert.equal((await auth.login(req,res,{username:'outro@example.com',password:'senha-master-exclusiva-ficticia',role:'master'})).status,401);
+  const valid=await auth.login(req,res,{username:'MASTER@EXAMPLE.COM',password:'senha-master-exclusiva-ficticia',role:'viewer'});
+  assert.equal(valid.status,200);assert.equal(valid.data.role,'master');assert.equal(valid.data.user,'master@example.com');
+  const session=auth.session({...req,headers:{origin,cookie:headers['Set-Cookie'].split(';')[0]}});
+  assert.equal(session.role,'master');assert.equal(session.username,'master@example.com');
+ }finally{db.close()}
+});

@@ -5,6 +5,7 @@ import {existsSync,statSync,createReadStream,readFileSync,mkdirSync} from 'node:
 import {resolve,extname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createAdminPanel} from '../admin-panel.mjs';
+import {resolveAdminCredentials} from '../admin-auth.mjs';
 import {createHttpServer} from '../http-server.mjs';
 import {safeImage,validProduct} from '../checkout.mjs';
 import {variantInfo,maxInstallments} from '../product-commerce.mjs';
@@ -91,11 +92,11 @@ export async function createCatalogHomologation({connectionString,schema,origin,
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-   const {GOLDARA_TEST_DATABASE_URL:connectionString,GOLDARA_CATALOG_TEST_SCHEMA:schema,SHOP_HOMOLOGATION_ORIGIN:origin,SHOP_HOMOLOGATION_MEDIA_DIR:mediaDir,SHOP_HOMOLOGATION_ADMIN_USERNAME:username,SHOP_HOMOLOGATION_ADMIN_PASSWORD_HASH:passwordHash,SHOP_HOMOLOGATION_VAULT_KEY:vaultKeyHex}=process.env;
+   const {GOLDARA_TEST_DATABASE_URL:connectionString,GOLDARA_CATALOG_TEST_SCHEMA:schema,SHOP_HOMOLOGATION_ORIGIN:origin,SHOP_HOMOLOGATION_MEDIA_DIR:mediaDir,SHOP_HOMOLOGATION_VAULT_KEY:vaultKeyHex}=process.env;
    validateTestTarget(connectionString,schema,origin);
    if(!mediaDir||!resolve(mediaDir).includes('/goldara-catalog-test-'))throw Error('Diretório de mídia dedicado de teste obrigatório.');
    mkdirSync(mediaDir,{recursive:true,mode:0o700});
-   const app=await createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials:{username,passwordHash},vaultKeyHex,simulateSales:process.env.SHOP_HOMOLOGATION_SIMULATE_SALES==='true',orderAccessKey:process.env.SHOP_HOMOLOGATION_ORDER_ACCESS_KEY,logLevel:'info'});
+   const app=await createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials:resolveAdminCredentials(process.env,'SHOP_HOMOLOGATION'),vaultKeyHex,simulateSales:process.env.SHOP_HOMOLOGATION_SIMULATE_SALES==='true',orderAccessKey:process.env.SHOP_HOMOLOGATION_ORDER_ACCESS_KEY,logLevel:'info'});
    await app.listen({host:'127.0.0.1',port:Number(process.env.PORT||8081)});
    console.log('Homologação catálogo PostgreSQL local iniciada:'+app.server.address().port);
    for(const sig of ['SIGTERM','SIGINT'])process.once(sig,()=>app.close().finally(()=>process.exit(0)));

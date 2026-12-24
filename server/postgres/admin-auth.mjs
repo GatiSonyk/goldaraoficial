@@ -1,26 +1,26 @@
 // @ts-check
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
-import {checkPassword} from '../admin-auth.mjs';
+import {checkPassword,normalizeMasterEmail,MASTER_ROLE} from '../admin-auth.mjs';
 import {transaction,validatedSchema} from './connection.mjs';
 import {auditEvent} from './admin-audit.mjs';
 /** @typedef {import('pg').Pool} Pool */
 /** @typedef {import('node:http').IncomingMessage} Request */
 /** @typedef {import('node:http').ServerResponse} Response */
 /** @typedef {import('../commerce-types.js').Environment} Environment */
-/** @typedef {{username:string,tokenHash:string,csrf:string}} Session */
+/** @typedef {{username:string,tokenHash:string,csrf:string,role:'master'}} Session */
 const TTL=8*60*60,format=/^scrypt:[0-9a-f]{32}:[0-9a-f]{64}$/;
 /** @param {string} s */
 const digest=s=>createHash('sha256').update(s).digest('hex');
 /** @param {unknown} a @param {unknown} b */
 function equal(a,b){if(typeof a!=='string'||typeof b!=='string')return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)}
-/** @param {Pool} pool @param {string} schema @param {Environment} environment @param {{username:string,passwordHash:string,origin:string}} options */
-export function createPostgresAdminAuth(pool,schema,environment,{username,passwordHash:hash,origin}){
+/** @param {Pool} pool @param {string} schema @param {Environment} environment @param {{username:string,passwordHash:string,origin:string,emailLogin?:boolean}} options */
+export function createPostgresAdminAuth(pool,schema,environment,{username,passwordHash:hash,origin,emailLogin=false}){
  const name=validatedSchema(schema);
  if(!['test','live'].includes(environment))throw Error('Ambiente inválido.');
  const u=new URL(origin);
- const configured=typeof username==='string'&&username.trim()===username&&username.length>0&&username.length<=120&&format.test(hash||'')&&u.protocol==='https:'&&u.origin===origin;
+ const configured=typeof username==='string'&&username.trim()===username&&username.length>0&&username.length<=120&&(!emailLogin||normalizeMasterEmail(username)===username)&&format.test(hash||'')&&u.protocol==='https:'&&u.origin===origin;
  const scope=digest('goldara-admin-scope:v1:'+name+':'+environment+':'+origin);
- const fingerprint=configured?digest(username+'\0'+hash+'\0'+scope):'';
+ const fingerprint=configured?digest('master:v1\0'+username+'\0'+hash+'\0'+scope+'\0'+emailLogin):'';
  // Distinct cookie name avoids mixing legacy and new sessions.
  const cookie='goldara_pg_admin_'+environment;
  /** @param {Request} req */
@@ -41,7 +41,7 @@ export function createPostgresAdminAuth(pool,schema,environment,{username,passwo
    return transaction(pool,name,async c=>{
      const hashed=tokenHash(raw);
      const r=await c.query('SELECT username FROM shop_admin_sessions WHERE environment=$1 AND scope=$2 AND token_hash=$3 AND credential_fingerprint=$4 AND expires_at>now()',[environment,scope,hashed,fingerprint]);
-     return r.rowCount?{username:r.rows[0].username,tokenHash:hashed,csrf:csrf(raw)}:null;
+     return r.rowCount?{username:r.rows[0].username,tokenHash:hashed,csrf:csrf(raw),role:MASTER_ROLE}:null;
    });
  }
  /** @param {Request} req */
@@ -66,7 +66,7 @@ export function createPostgresAdminAuth(pool,schema,environment,{username,passwo
    if(req.headers.origin!==origin)return {status:403,error:'Origem não autorizada.'};
    if(await loginLimit(req))return {status:429,error:'Muitas tentativas. Aguarde um minuto.'};
    const valid=await checkPassword(credentials?.password,hash);
-   if(!valid||!equal(credentials?.username,username))return {status:401,error:'Usuário ou senha inválidos.'};
+   if(!valid||!equal(emailLogin?normalizeMasterEmail(credentials?.username):credentials?.username,username))return {status:401,error:'Usuário ou senha inválidos.'};
    const raw=randomBytes(32).toString('hex'),old=rawCookie(req);
    await transaction(pool,name,async c=>{
      // A new password hash invalidates previous sessions under this deployment scope.
@@ -75,7 +75,7 @@ export function createPostgresAdminAuth(pool,schema,environment,{username,passwo
      await auditEvent(c,environment,username,'login');
    });
    setCookie(res,raw,TTL);
-   return {status:200,data:{authenticated:true,configured:true,user:username,role:'admin',csrf:csrf(raw)}};
+   return {status:200,data:{authenticated:true,configured:true,user:username,role:MASTER_ROLE,csrf:csrf(raw)}};
  }
  /** @param {Request} req @param {Response} res */
  async function logout(req,res){
