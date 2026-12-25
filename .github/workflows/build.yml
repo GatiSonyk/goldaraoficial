@@ -3,16 +3,31 @@ on:
   push:
     branches: [main, staging]
   pull_request:
-    branches: [main, staging]
+    branches: [main, staging, feature/goldara-loja-virtual-20261222]
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: goldara_test
+          POSTGRES_PASSWORD: only_ci_test
+          POSTGRES_DB: goldara_shop_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U goldara_test -d goldara_shop_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm ci
+      - run: npm run typecheck:shop
       - run: npm run build
 
       - name: Check legal aliases in build
@@ -29,6 +44,10 @@ jobs:
           test -s dist/termos/index.html
           test -s dist/termos.html
       - run: npm run test:shop
+      - name: Test PostgreSQL commerce with real concurrent connections
+        run: npm run test:shop:postgres
+        env:
+          GOLDARA_TEST_DATABASE_URL: postgresql://goldara_test:only_ci_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/goldara_shop_test
       - name: Check shop routes
         run: |
           test -s dist/loja/index.html

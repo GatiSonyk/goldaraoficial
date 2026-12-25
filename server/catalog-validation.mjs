@@ -1,0 +1,35 @@
+import {existsSync,statSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {validProduct,categories,skuValid,safeImage,canShip,cep} from './checkout.mjs';
+import {normalizeInstagramPost} from './product-links.mjs';
+import {conditionValues,gtinValid,maxInstallments} from './product-commerce.mjs';
+import {generateProductSeo} from './product-seo.mjs';
+const localMedia=/^\/loja\/media\/([a-zA-Z0-9._-]+\.(?:webp|jpg|jpeg|png|mp4|webm))$/i;
+const imageExt=/\.(?:webp|jpe?g|png)$/i,videoExt=/\.(?:mp4|webm)$/i;
+export const localMediaName=path=>typeof path==='string'?path.match(localMedia)?.[1]:undefined;
+export function productMedia(p){return new Set([p?.image,...(Array.isArray(p?.images)?p.images:[]),p?.video].filter(v=>typeof v==='string'&&localMediaName(v)))}
+function field(value,label,max,required=false){if(value===undefined||value===null)value='';if(typeof value!=='string'||value.length>max||required&&!value.trim())throw Error('Revise '+label+'.');return value.trim()}
+function integer(value,label,min=0,max=1000000000,nullable=false){if(nullable&&(value===null||value===undefined))return null;if(!Number.isSafeInteger(value)||value<min||value>max)throw Error('Revise '+label+'.');return value}
+function fileExists(mediaDir,path,extension){const name=localMediaName(path);return name&&extension.test(name)&&existsSync(resolve(mediaDir,name))&&statSync(resolve(mediaDir,name)).isFile()}
+export function normalizeProduct(input,current,{mediaDir,reserved=0}){if(!input||typeof input!=='object')throw Error('Produto inválido.');const id=current?.id||input.id;if(!skuValid(id)||current&&input.id!==current.id)throw Error('SKU inválido ou não pode ser alterado. Use letras minúsculas, números e hífens.');const category=input.category;if(!categories.has(category))throw Error('Categoria inválida.');const name=field(input.name,'o nome',150,true);
+const rawImages=input.images??[];if(!Array.isArray(rawImages)||rawImages.length>8||rawImages.some(x=>typeof x!=='string')||new Set(rawImages).size!==rawImages.length)throw Error('Use até oito fotos diferentes.');
+const allowExisting=new Set([current?.image,...(current?.images||[])]);for(const path of rawImages){if(!fileExists(mediaDir,path,imageExt)&&!(allowExisting.has(path)&&safeImage(path)&&path.startsWith('https://')))throw Error('Envie as fotos pelo gerenciador de mídia.')}
+const video=field(input.video,'o vídeo',300);if(video&&!fileExists(mediaDir,video,videoExt))throw Error('Envie o vídeo pelo gerenciador de mídia.');
+const priceCents=integer(input.priceCents,'o preço',1,100000000,true),compareAtCents=integer(input.compareAtCents,'o preço normal',1,100000000,true);if(compareAtCents!==null&&(priceCents===null||compareAtCents<=priceCents))throw Error('O preço normal deve ser maior que o promocional.');
+const available=integer(input.stockAvailable,'o estoque disponível',0,1000000);
+const shippingInput=input.shipping||{};const dimension=k=>{const n=shippingInput[k];if(n===null||n===undefined||n==='')return null;if(typeof n!=='number'||!Number.isFinite(n)||n<=0||n>(k==='weight'?100:300))throw Error('Revise o peso e dimensões do pacote.');return n};
+const shipping={enabled:shippingInput.enabled===true,weight:dimension('weight'),width:dimension('width'),height:dimension('height'),length:dimension('length')};if(shipping.enabled&&!canShip({shipping}))throw Error('Informe peso e dimensões do pacote (largura, altura e comprimento).');
+const groupId=field(input.groupId??current?.groupId,'o grupo de variantes',80);if(groupId&&!skuValid(groupId))throw Error('Grupo de variantes inválido: use letras minúsculas, números e hífens.');
+const model=field(input.model??current?.model,'o modelo',120),metaCondition=field(input.metaCondition??current?.metaCondition,'a condição Meta',20);
+if(metaCondition&&!conditionValues.has(metaCondition))throw Error('Condição Meta inválida.');
+const gtin=field(input.gtin??current?.gtin,'o código GTIN',14);if(gtin&&!gtinValid(gtin))throw Error('GTIN inválido: informe 8, 12, 13 ou 14 dígitos.');
+const installmentsMax=input.installmentsMax===undefined?(current?.installmentsMax??null):input.installmentsMax;
+if(installmentsMax!==null&&!maxInstallments(installmentsMax))throw Error('Selecione de 1 a 12 parcelas.');
+const now=new Date().toISOString();const p={...(current||{}),id,category,name,groupId,model,metaCondition,gtin,installmentsMax,googleProductCategory:field(input.googleProductCategory??current?.googleProductCategory,'a categoria Google/Meta',500),brand:field(input.brand,'a marca',100),description:field(input.description,'a descrição',3000),compatibility:field(input.compatibility,'a compatibilidade',500),condition:field(input.condition,'a condição',500),warranty:field(input.warranty,'a garantia',500),color:field(input.color,'a cor',100),image:rawImages[0]||'',images:rawImages,video:video||null,priceCents,compareAtCents,stock:available+reserved,active:input.active===true,featured:input.featured===true,shipping,instagramUrl:normalizeInstagramPost(field(input.instagramUrl,'o link do Instagram',500)),seoTitle:field(input.seoTitle,'o título SEO',120),seoDescription:field(input.seoDescription,'a descrição SEO',320),createdAt:current?.createdAt||now,updatedAt:now};
+const suggested=generateProductSeo(p);if(!p.seoTitle)p.seoTitle=suggested.seoTitle;if(!p.seoDescription)p.seoDescription=suggested.seoDescription;
+if(p.active&&!validProduct(p))throw Error('Para publicar, preencha preço, marca, descrição, compatibilidade, condição, garantia e inclua ao menos uma foto real.');return p}
+export function validateVariants(p,list){if(p.groupId){const siblings=list.filter(x=>x.id!==p.id&&x.groupId===p.groupId);
+if(siblings.some(x=>x.category!==p.category||String(x.brand).trim().toLowerCase()!==p.brand.toLowerCase()))throw Error('Variantes do mesmo grupo devem ter a mesma marca e categoria.');
+if(!p.model&&!p.color)throw Error('Informe modelo ou cor para identificar a variante.');
+if(siblings.some(x=>String(x.model||'').trim().toLowerCase()===p.model.toLowerCase()&&String(x.color||'').trim().toLowerCase()===p.color.toLowerCase()))throw Error('Já existe uma variante com esse modelo e cor no grupo.')}}
+export function normalizeFulfillment(input,current){const pickup=input.pickup||{},shipping=input.shipping||{},from=cep(shipping.fromPostalCode);if(from&&!/^\d{8}$/.test(from))throw Error('CEP de origem inválido.');if(!Array.isArray(shipping.serviceIds)||shipping.serviceIds.length>30||shipping.serviceIds.some(x=>!Number.isSafeInteger(x)||x<=0))throw Error('Serviços de envio inválidos.');const f={...(current||{}),pickup:{...(current?.pickup||{}),enabled:pickup.enabled===true,label:field(pickup.label,'a informação de retirada',300,pickup.enabled===true),preparationDays:integer(pickup.preparationDays,'o prazo de retirada',0,90,true)},shipping:{...(current?.shipping||{}),enabled:shipping.enabled===true,fromPostalCode:from,dispatchDays:integer(shipping.dispatchDays,'o prazo de despacho',0,90,true),serviceIds:[...new Set(shipping.serviceIds)],provider:'melhor-envio'}};return f}

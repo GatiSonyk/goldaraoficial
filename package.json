@@ -10,10 +10,21 @@
     "shop:start": "node server/index.mjs",
     "test:shop": "node --test server/*.test.mjs",
     "shop:orders": "node server/orders.mjs",
-    "shop:admin-password": "node server/admin-password.mjs"
+    "shop:admin-password": "node server/admin-password.mjs",
+    "typecheck:shop": "tsc --project tsconfig.shop.json",
+    "test:shop:postgres": "node --test server/postgres/*.postgres.test.mjs",
+    "shop:postgres:catalog": "node server/postgres/catalog-homologation.mjs",
+    "shop:postgres:preflight": "node server/postgres/legacy-preflight.mjs"
   },
   "devDependencies": {
-    "vite": "^7.1.5",
-    "lightningcss": "^1.29.0"
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "lightningcss": "^1.29.0",
+    "typescript": "5.9.3",
+    "vite": "^7.1.5"
+  },
+  "dependencies": {
+    "fastify": "5.12.10",
+    "pg": "8.23.1"
   }
 }

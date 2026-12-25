@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
+    "skipLibCheck": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "server/commerce-types.ts",
+    "server/privacy-model.mjs",
+    "server/order-access.mjs",
+    "server/http-contracts.mjs",
+    "server/http-server.mjs",
+    "server/checkout-idempotency.mjs",
+    "server/postgres/*.ts",
+    "server/postgres/connection.mjs",
+    "server/postgres/catalog-repository.mjs",
+    "server/postgres/admin-auth.mjs",
+    "server/postgres/admin-audit.mjs",
+    "server/postgres/integration-vault.mjs",
+    "server/postgres/commerce-repository.mjs",
+    "server/postgres/outbox.mjs",
+    "server/postgres/order-admin-repository.mjs"
+  ],
+  "exclude": [
+    "server/postgres/*.test.mjs"
+  ]
+}
