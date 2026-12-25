@@ -16,7 +16,7 @@ function error(res,status,message){reply(res,status,{error:message})}
 async function readBody(req,max){const sizeHeader=Number(req.headers['content-length']||0);if(sizeHeader>max)throw Error('Arquivo ou solicitação acima do limite permitido.');let size=0,parts=[];for await(const chunk of req.shopPayload??req){size+=chunk.length;if(size>max)throw Error('Arquivo ou solicitação acima do limite permitido.');parts.push(chunk)}return Buffer.concat(parts)}
 async function jsonBody(req){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw Error('Formato da solicitação inválido.');try{return JSON.parse((await readBody(req,64000)).toString('utf8')||'{}')}catch(e){throw Error('Dados inválidos ou acima do limite.')}}
 
-export function createAdminPanel({db,origin,mode,cfgPath,seedPath,mediaDir,privatePath,committedUnits,checkoutReady,shippingReady,pickupReady,getStoreConfig,integrations,getMetaSummary,catalogAdapter,authOptions,authAdapter,auditAdapter,orderAdapter,logisticsAdapter,notificationAdapter,simulationAdapter,transactionalAudit=false,integrationWrites=false,catalogOnly=false}){
+export function createAdminPanel({db,origin,mode,cfgPath,seedPath,mediaDir,privatePath,committedUnits,checkoutReady,shippingReady,pickupReady,getStoreConfig,integrations,getMetaSummary,exportMetaPreview,catalogAdapter,authOptions,authAdapter,auditAdapter,orderAdapter,logisticsAdapter,notificationAdapter,simulationAdapter,transactionalAudit=false,integrationWrites=false,catalogOnly=false}){
 if(!db&&(!catalogAdapter||!authAdapter||!auditAdapter||(!catalogOnly&&!orderAdapter)))throw Error('Adaptadores administrativos obrigatórios.');
 const auth=authAdapter||createAdminAuth(db,{...(authOptions||resolveAdminCredentials(process.env)),origin});
 const catalog=catalogAdapter||catalogStore({cfgPath,seedPath,mediaDir,privatePath,committedUnits});
@@ -65,6 +65,12 @@ const orderMatch=route.match(/^orders\/([0-9a-f-]{36})(?:\/(fulfillment))?$/i);i
 }
 
 if(route==='meta'&&method==='GET')return reply(res,200,await getMetaSummary());
+if(route==='meta/export'&&method==='POST'&&exportMetaPreview){
+ const result=await exportMetaPreview();
+ if(!result.summary.eligible)return error(res,409,'Nenhum SKU apto para exportação. Revise o cadastro.');
+ res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Cache-Control':'no-store, private','Content-Disposition':'attachment; filename="goldara-meta-'+mode+'-preview.csv"','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex,nofollow'});
+ return res.end(result.content);
+}
 if(route==='reports'&&method==='GET')return reply(res,200,orderAdapter?{...await orderAdapter.report(),simulation:!!simulationAdapter}:report());
 if(route==='settings'&&method==='GET'){const c=await getStoreConfig(),status=await integrations.status();return reply(res,200,{...await catalog.settings(),environment:mode,simulation:!!simulationAdapter,checkoutEnabled:checkoutReady(c),mercadoPagoConfigured:status.mercadoPagoConfigured,melhorEnvioConfigured:status.melhorEnvioConfigured,integrations:status,webhookUrl:origin+'/loja/api/webhook',logisticsWebhookUrl:logisticsAdapter?origin+'/loja/api/logistics-webhook':null,pickupReady:pickupReady(c),shippingReady:shippingReady(c)})}
 if(route==='settings/integrations'&&method==='PATCH'){const body=await jsonBody(req);const result=await integrations.save(body.provider,body.values,s.username);if(!transactionalAudit)await audit(s,'integration_update',body.provider);return reply(res,200,result)}

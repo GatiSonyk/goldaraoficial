@@ -45,7 +45,7 @@ test('migração v2 preserva dados v1, não altera checksum e aceita rascunho se
  assert.deepEqual(await repo.getStock('capa'),{onHand:2,reserved:0,available:2});
  await assert.rejects(repo.reserveOrder(intent()),/alterado/);
  await assert.rejects(catalog.save({revision:(await catalog.list()).revision,product:{...draft,active:true}},'capa','admin-test'),/Para publicar/);
- assert.equal((await query('SELECT COUNT(*) n FROM schema_migrations')).rows[0].n,'7');
+ assert.equal((await query('SELECT COUNT(*) n FROM schema_migrations')).rows[0].n,'8');
 });
 test('catálogo, estoque e reservas compartilham SKU; revisão antiga nunca repõe unidade vendida',async t=>{
  const {catalog,repo,query}=await fixture(t);
@@ -106,7 +106,8 @@ test('HTTP do painel existente usa PostgreSQL em homologação e bloqueia açõe
  const call=(route,method='GET',data,extra={})=>fetch(base+'/loja/admin/api/'+route,{method,headers:{Origin:origin,Cookie:cookie,'x-csrf-token':csrf,...(data!==undefined?{'Content-Type':'application/json'}:{}),...extra},body:data!==undefined?JSON.stringify(data):undefined});
  const json=async(r,status=200)=>{const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d};
  async function login(){const r=await call('login','POST',{username:auth.username,password:'senha-de-teste-123'});cookie=r.headers.get('set-cookie').split(';')[0];csrf=(await json(r)).csrf;}
- assert.equal((await call('products')).status,401);await login();
+ assert.equal((await call('products')).status,401);assert.equal((await call('meta')).status,401);assert.equal((await call('meta/export','POST')).status,401);await login();
+ assert.equal((await call('meta/export','POST')).status,409);
  const init=await json(await call('products'));
  assert.equal((await call('products','POST',{revision:init.revision,product:basic()},{'x-csrf-token':'invalid'})).status,403);
  const uploaded=await json(await fetch(base+'/loja/admin/api/media',{method:'POST',headers:{Origin:origin,Cookie:cookie,'x-csrf-token':csrf,'Content-Type':'image/png'},body:png}),201);
@@ -117,14 +118,23 @@ test('HTTP do painel existente usa PostgreSQL em homologação e bloqueia açõe
  const publicData=await json(await fetch(base+'/loja/api/catalog'));assert.equal(publicData.products.length,1);assert.equal(publicData.products[0].priceCents,1000);assert.equal(publicData.products[0].stock,2);assert.equal(publicData.products[0].available,false);assert.equal(publicData.store.checkoutEnabled,false);
  assert.equal(publicData.products[0].stockCommitted,undefined);assert.equal((await fetch(base+uploaded.url)).status,200);
  assert.equal((await json(await call('dashboard'))).catalogOnly,false);
+ const meta=await json(await call('meta'));assert.equal(meta.catalogName,'LVMKT');assert.equal(meta.eligible,1);assert.equal(meta.ready,false);assert.equal(meta.inStock,1);assert.equal(meta.history.length,0);
+ assert.equal((await call('meta/export','POST',undefined,{'x-csrf-token':'invalid'})).status,403);
+ const exported=await call('meta/export','POST');assert.equal(exported.status,200);assert.match(exported.headers.get('content-type'),/text\/csv/);assert.match(exported.headers.get('content-disposition'),/test-preview/);const csv=await exported.text();assert.match(csv,/"capa","Capa teste"/);assert.match(csv,/"10.00 BRL"/);assert.match(csv,/"in stock"/);
+ const afterExport=await json(await call('meta'));assert.equal(afterExport.history.length,1);assert.equal(afterExport.history[0].sha256,createHash('sha256').update(csv).digest('hex'));
+ await repo.reserveOrder({...intent(),items:[{id:'capa',name:'Ignorado',quantity:2,priceCents:1000}]});
+ const heldMeta=await json(await call('meta'));assert.equal(heldMeta.outOfStock,1);assert.equal(heldMeta.items[0].stock,0);assert.notEqual(heldMeta.sha256,meta.sha256);
+ const heldFeed=await call('meta/export','POST');assert.match(await heldFeed.text(),/"out of stock"/);
+
  assert.equal((await call('orders')).status,200);assert.equal((await call('settings/integrations','PATCH',{provider:'mercadoPago',values:{MP_ACCESS_TOKEN:'FAKE'}})).status,409);
  assert.equal((await fetch(base+'/loja/feed-meta.csv')).status,409);assert.equal((await fetch(base+'/loja/api/webhook',{method:'POST'})).status,409);
- assert.equal((await query('SELECT count(*) n FROM orders')).rows[0].n,'0');
- assert.deepEqual(await repo.getStock('capa'),{onHand:2,reserved:0,available:2});
+ assert.equal((await query('SELECT count(*) n FROM orders')).rows[0].n,'1');
+ assert.deepEqual(await repo.getStock('capa'),{onHand:2,reserved:2,available:0});
  await app.close();app=undefined;
  app=await createCatalogHomologation({connectionString,schema,origin,mediaDir,adminCredentials:auth});base=await start();
  assert.equal((await call('products')).status,200);assert.equal((await json(await call('session'))).csrf,csrf);
  assert.equal((await json(await call('products'))).products[0].name,'Capa teste');
+ assert.equal((await json(await call('meta'))).history.length,2);
  assert.equal((await json(await fetch(base+'/loja/api/catalog'))).products[0].image,uploaded.url);
 });
 test('homologação rejeita host, schema, usuário, origem ou banco de produção',()=>{

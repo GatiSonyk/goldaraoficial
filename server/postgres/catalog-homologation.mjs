@@ -11,7 +11,7 @@ import {safeImage,validProduct} from '../checkout.mjs';
 import {variantInfo,maxInstallments} from '../product-commerce.mjs';
 import {normalizeInstagramPost} from '../product-links.mjs';
 import {localMediaName} from '../catalog-validation.mjs';
-import {feedSummary} from '../meta-feed.mjs';
+import {metaPreviewRepository} from './meta-preview.mjs';
 import {migrateCommerce} from './connection.mjs';
 import {catalogRepository} from './catalog-repository.mjs';
 import {createPostgresAdminAuth} from './admin-auth.mjs';
@@ -60,7 +60,8 @@ export async function createCatalogHomologation({connectionString,schema,origin,
    if(fixtureShippingGateway&&!simulation)throw Error('Integração logística somente com simulação habilitada.');
    const shippingWorker=fixtureShippingGateway?shippingPipeline({pool,schema,gateway:fixtureShippingGateway,secret:fixtureShippingSecret,logistics}):null;
    const checkoutReady=simulation?.ready||disabled,pickupReady=simulation?.pickupReady||disabled,shippingReady=simulation?.shippingReady||disabled;
-   const admin=createAdminPanel({logisticsAdapter:logistics,notificationAdapter:notifications,orderAdapter,simulationAdapter:simulation?.payment,origin,mode:'test',mediaDir,checkoutReady,shippingReady,pickupReady,getStoreConfig:config,integrations,catalogAdapter:catalog,authAdapter:auth,auditAdapter:auditRepository(pool,schema,'test'),transactionalAudit:true,integrationWrites:typeof vaultKeyHex==='string'&&/^[a-fA-F0-9]{64}$/.test(vaultKeyHex),catalogOnly:false,getMetaSummary:async()=>({...feedSummary((await config()).products,p=>p.stockAvailable,origin,false),environment:'test',checkoutEnabled:false,feedEnabled:false})});
+   const meta=metaPreviewRepository(pool,schema,'test',{catalog,origin,mediaDir});
+   const admin=createAdminPanel({logisticsAdapter:logistics,notificationAdapter:notifications,orderAdapter,simulationAdapter:simulation?.payment,origin,mode:'test',mediaDir,checkoutReady,shippingReady,pickupReady,getStoreConfig:config,integrations,catalogAdapter:catalog,authAdapter:auth,auditAdapter:auditRepository(pool,schema,'test'),transactionalAudit:true,integrationWrites:typeof vaultKeyHex==='string'&&/^[a-fA-F0-9]{64}$/.test(vaultKeyHex),catalogOnly:false,getMetaSummary:meta.summary,exportMetaPreview:meta.exportPreview});
    const dist=resolve(root,'dist');
    const handle=async(req,res)=>{
      res.setHeader('X-Robots-Tag','noindex,nofollow');
